@@ -33,8 +33,6 @@ class LamarKirimController extends BaseLamaranController
         $wajibSurat = (bool) $l->getAttribute('wajib_surat_pengantar');
         $disk       = Storage::disk('local');
 
-        // CV terbaru di profil siswa (folder dokumen/{id}/cv).
-        // Dicoba dengan id siswa, lalu id user, karena folder profil bisa memakai salah satunya.
         $cvProfil = $this->cvProfilTerbaru($disk, [
             $siswa->id,
             $siswa->getAttribute('user_id'),
@@ -44,7 +42,7 @@ class LamarKirimController extends BaseLamaranController
             'cv'                => [$cvProfil ? 'nullable' : 'required', 'file', 'mimes:pdf', 'max:2048'],
             'surat_pengantar'   => [$wajibSurat ? 'required' : 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:2048'],
             'dokumen_pendukung' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
-            'motivasi'          => ['nullable', 'string', 'max:1000'],
+            'motivasi'          => ['required', 'string', 'min:20', 'max:1000'],
             'konfirmasi'        => ['sometimes', 'accepted'],
         ], [
             'cv.required'              => 'CV wajib diunggah.',
@@ -55,6 +53,8 @@ class LamarKirimController extends BaseLamaranController
             'surat_pengantar.max'      => 'Ukuran surat pengantar maksimal 2 MB.',
             'dokumen_pendukung.mimes'  => 'Dokumen pendukung harus berformat PDF, JPG, atau PNG.',
             'dokumen_pendukung.max'    => 'Ukuran dokumen pendukung maksimal 5 MB.',
+            'motivasi.required'        => 'Motivasi wajib diisi.',
+            'motivasi.min'             => 'Motivasi minimal 20 karakter.',
             'motivasi.max'             => 'Motivasi maksimal 1000 karakter.',
             'konfirmasi.accepted'      => 'Anda harus mengonfirmasi pengajuan lamaran.',
         ]);
@@ -81,8 +81,6 @@ class LamarKirimController extends BaseLamaranController
                 }
             }
 
-            // Tidak ada CV baru: salin CV dari profil supaya lamaran tetap utuh
-            // walaupun CV profil nanti diganti atau dihapus.
             if (empty($data['cv_path']) && $cvProfil) {
                 $salinan = "lamaran/{$siswa->id}/" . uniqid() . '_' . basename($cvProfil);
 
@@ -94,9 +92,9 @@ class LamarKirimController extends BaseLamaranController
             $d = Pendaftaran::create($data);
         } catch (\Throwable $e) {
             $disk->delete($tersimpan);
-            report($e);
-
-            return $this->respon(false, 'Gagal menyimpan lamaran. Coba lagi.', null, 500);
+            
+            // Mengembalikan pesan error asli sementara agar mudah dibaca jika masih ada kendala database
+            return $this->respon(false, 'Gagal menyimpan lamaran: ' . $e->getMessage(), null, 500);
         }
 
         return $this->respon(true, 'Lamaran berhasil dikirim.', [
@@ -107,7 +105,6 @@ class LamarKirimController extends BaseLamaranController
         ], 201);
     }
 
-    // Path CV terbaru di profil, atau null kalau tidak ada.
     private function cvProfilTerbaru($disk, array $kandidatId): ?string
     {
         foreach (array_unique(array_filter($kandidatId)) as $folderId) {

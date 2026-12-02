@@ -18,7 +18,7 @@ class RegisterController extends Controller
             'email'      => 'required|email|unique:users,email',
             'username'   => 'required|string|max:50|unique:users,username',
             'no_telepon' => ['required', 'regex:/^(\+62|62|0)8[1-9][0-9]{7,11}$/', 'unique:users,no_telepon'],
-            'role'       => ['nullable', Rule::in([User::ROLE_PESERTA,])],
+            'role'       => ['nullable', Rule::in([User::ROLE_PESERTA])],
             'password'   => 'required|string|min:8|confirmed',
         ], [
             'email.unique'         => 'Email sudah terdaftar.',
@@ -26,7 +26,7 @@ class RegisterController extends Controller
             'no_telepon.required'  => 'Nomor telepon wajib diisi.',
             'no_telepon.regex'     => 'Format nomor telepon tidak valid. Contoh: 081234567890.',
             'no_telepon.unique'    => 'Nomor telepon sudah terdaftar.',
-            'role.in'              => 'Role harus peserta atau pembimbing.',
+            'role.in'              => 'Role yang dipilih harus peserta.',
             'password.min'         => 'Password minimal 8 karakter.',
             'password.confirmed'   => 'Konfirmasi password tidak sama.',
         ]);

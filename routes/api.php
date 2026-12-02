@@ -5,6 +5,12 @@ use Illuminate\Support\Facades\Route;
 
 // ==================== CONTROLLERS ====================
 
+// Public & Auth
+use App\Http\Controllers\API\Public\LowonganPublikController;
+use App\Http\Controllers\API\LoginController;
+use App\Http\Controllers\API\RegisterController;
+use App\Http\Controllers\API\ForgotPasswordController;
+
 // Admin
 use App\Http\Controllers\API\Admin\AdminProfilController;
 use App\Http\Controllers\API\Admin\Auth\AdminAuthController;
@@ -24,10 +30,6 @@ use App\Http\Controllers\API\Admin\Siswa\SiswaHapusController;
 use App\Http\Controllers\API\Admin\Siswa\SiswaListController;
 use App\Http\Controllers\API\Admin\Siswa\SiswaOpsiFilterController;
 use App\Http\Controllers\API\Admin\Siswa\SiswaUpdateController;
-
-// Auth
-use App\Http\Controllers\API\LoginController;
-use App\Http\Controllers\API\RegisterController;
 
 // Perusahaan
 use App\Http\Controllers\API\Perusahaan\KonfirmasiPenerimaanController;
@@ -91,6 +93,14 @@ Route::get('/test-connection', function () {
 
 Route::post('/register', [RegisterController::class, 'register']);
 Route::post('/login', [LoginController::class, 'login']);
+
+// Endpoint Publik Lowongan Landing Page
+Route::get('/lowongan/publik', [LowonganPublikController::class, 'index']);
+
+// Fitur Lupa Kata Sandi (Public)
+Route::post('/forgot-password', [ForgotPasswordController::class, 'sendOtp'])->middleware('throttle:5,1');
+Route::post('/verify-otp', [ForgotPasswordController::class, 'verifyOtp'])->middleware('throttle:10,1');
+Route::post('/reset-password', [ForgotPasswordController::class, 'resetPassword'])->middleware('throttle:5,1');
 
 
 // ==================================================
@@ -161,7 +171,6 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::post('/profil/foto', ProfilFotoController::class);
             Route::get('/profil/kelengkapan', ProfilKelengkapanController::class);
             
-            // Endpoint baru untuk opsi dropdown pilihan tahun ajaran (2026/2027, dst)
             Route::get('/pilihan-tahun-ajaran', [ProfilController::class, 'getPilihanTahunAjaran']);
 
             // Pengaturan akun

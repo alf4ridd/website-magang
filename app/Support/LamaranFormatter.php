@@ -3,10 +3,10 @@
 namespace App\Support;
 
 use App\Models\Pendaftaran;
+use App\Models\Lowongan;
 
 class LamaranFormatter
 {
-    // Kolom path dokumen pada tabel pendaftarans, berdasarkan jenis di URL.
     public const JENIS_DOKUMEN = [
         'cv'                => 'cv_path',
         'surat-pengantar'   => 'surat_pengantar_path',
@@ -16,27 +16,29 @@ class LamaranFormatter
     public static function lowongan($l): array
     {
         $p = method_exists($l, 'perusahaan') ? $l->perusahaan : null;
+        $namaPerusahaan = $p ? ($p->getAttribute('nama_perusahaan') ?? $p->getAttribute('nama')) : null;
+        $tipeKerja = $l->getAttribute('tipe_kerja');
 
-        // Ambil durasi dari kolom durasi_bulan di database
         $durasiBulan = $l->getAttribute('durasi_bulan') ?? $l->getAttribute('durasi');
 
         return [
-            'id'            => $l->id,
-            'posisi'        => $l->getAttribute('judul') ?? $l->getAttribute('posisi') ?? $l->getAttribute('nama_posisi'),
-            'perusahaan'    => $p ? ($p->getAttribute('nama_perusahaan') ?? $p->getAttribute('nama')) : null,
-            'lokasi'        => $l->getAttribute('lokasi'),
-            'durasi'        => $durasiBulan ? "{$durasiBulan} Bulan" : null,
-            'durasi_bulan'  => $durasiBulan ? (int) $durasiBulan : null,
-            'sistem_kerja'  => $l->getAttribute('tipe_kerja') ?? $l->getAttribute('sistem_kerja') ?? 'WFO',
-            'jurusan'       => $l->getAttribute('jurusan'),
-            'deskripsi'     => $l->getAttribute('deskripsi'),
-            'persyaratan'   => $l->getAttribute('persyaratan'),
-            'tanggal_buka'  => $l->getAttribute('tanggal_buka'),
-            'tanggal_tutup' => $l->getAttribute('tanggal_tutup'),
+            'id'              => $l->id,
+            'posisi'          => $l->getAttribute('judul') ?? $l->getAttribute('posisi') ?? $l->getAttribute('nama_posisi'),
+            'perusahaan'      => $namaPerusahaan,
+            'nama_perusahaan' => $namaPerusahaan,
+            'lokasi'          => $l->getAttribute('lokasi'),
+            'durasi'          => $durasiBulan ? "{$durasiBulan} Bulan" : null,
+            'durasi_bulan'    => $durasiBulan ? (int) $durasiBulan : null,
+            'sistem_kerja'    => Lowongan::LABEL_TIPE_KERJA[$tipeKerja] ?? $tipeKerja ?? 'WFO',
+            'tipe_kerja'      => $tipeKerja,
+            'jurusan'         => $l->getAttribute('jurusan'),
+            'deskripsi'       => $l->getAttribute('deskripsi'),
+            'persyaratan'     => $l->getAttribute('persyaratan'),
+            'tanggal_buka'    => $l->getAttribute('tanggal_buka'),
+            'tanggal_tutup'   => $l->getAttribute('tanggal_tutup'),
         ];
     }
 
-    // Data diri siswa: akun registrasi + profil siswa (Kelola Profil).
     public static function siswa($s, $user = null): array
     {
         $user = $user ?? ProfilSiswa::userDari($s);
@@ -70,7 +72,6 @@ class LamaranFormatter
         ];
     }
 
-    // Kesesuaian jurusan. Kalau lowongan tidak membatasi jurusan, dianggap sesuai.
     public static function jurusanSesuai($l, $siswa): bool
     {
         $j = $l->getAttribute('jurusan');
@@ -98,7 +99,6 @@ class LamaranFormatter
         ];
     }
 
-    // Tautan unduh untuk perusahaan (butuh token perusahaan).
     public static function tautanDokumen(Pendaftaran $d): array
     {
         $ada = self::adaDokumen($d);

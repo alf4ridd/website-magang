@@ -36,8 +36,6 @@ abstract class BaseLowonganController extends Controller
             return (int) $l->getAttribute('terisi');
         }
 
-        // PERBAIKAN: Hanya menghitung peserta yang statusnya diterima/berlangsung.
-        // Status 'diajukan' atau 'pending' TIDAK akan masuk hitungan kuota terisi.
         return (int) $l->penempatans()
             ->whereIn('status', [Penempatan::STATUS_BERLANGSUNG, 'diterima', 'disetujui'])
             ->count();
@@ -106,6 +104,7 @@ abstract class BaseLowonganController extends Controller
             'sudah_mendaftar'   => $lamaran !== null,
             'status_lamaran'    => $lamaran,
             'bisa_dilamar'      => $status === 'aktif' && $dibuka && $sisa > 0 && $lamaran === null,
+            'jurusan'           => $l->jurusan, // Ditambahkan agar konsisten
         ];
     }
 
@@ -122,7 +121,7 @@ abstract class BaseLowonganController extends Controller
         ]);
     }
 
-    // Teks per baris diubah jadi daftar (hilangkan tanda "-", "*", atau titik di awal baris)
+    // Teks per baris diubah jadi daftar
     protected function keDaftar(?string $teks): array
     {
         if (!$teks) {

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\API\Perusahaan;
 use App\Http\Controllers\Controller;
 use App\Models\Lowongan;
 use App\Models\Pendaftaran;
+use App\Models\Penempatan;
 use App\Models\Perusahaan;
 use App\Models\RiwayatStatusLamaran;
 use App\Models\Siswa;
@@ -187,6 +188,18 @@ class KonfirmasiPenerimaanController extends Controller
             ->orderByDesc('created_at')->orderByDesc('id')
             ->first();
 
+        // Data penerimaan surat untuk ditampilkan di frontend
+        $dataPenerimaan = $d->status === 'diterima' ? [
+            'tanggal_mulai'         => $d->getAttribute('tanggal_mulai'),
+            'tanggal_selesai'       => $d->getAttribute('tanggal_selesai'),
+            'nama_penandatangan'    => $d->getAttribute('nama_penandatangan'),
+            'jabatan_penandatangan' => $d->getAttribute('jabatan_penandatangan'),
+            'lokasi_surat'          => $d->getAttribute('lokasi_surat'),
+            'nama_pembimbing'       => $d->getAttribute('nama_pembimbing'),
+            'kontak_pembimbing'     => $d->getAttribute('kontak_pembimbing'),
+            'catatan_surat'         => $d->getAttribute('catatan_surat'),
+        ] : null;
+
         return $this->kpRespon(true, 'Berhasil mengambil detail lamaran.', [
             'id'              => $d->id,
             'status_lamaran'  => $d->status,
@@ -198,6 +211,7 @@ class KonfirmasiPenerimaanController extends Controller
             ] : null,
             'siswa'           => $dataSiswa,
             'dokumen'         => $dokumen,
+            'data_penerimaan' => $dataPenerimaan,
             'siap_diputuskan' => $cek['siap'],
             'kurang'          => $cek['kurang'],
             'bisa_diputuskan' => $d->status === Pendaftaran::STATUS_MENUNGGU && $cek['siap'],
@@ -218,14 +232,27 @@ class KonfirmasiPenerimaanController extends Controller
             return $gagal;
         }
 
+        // Validasi lengkap data penerimaan sesuai permintaan
         $v = Validator::make($request->all(), [
-            'tanggal_mulai'   => ['required', 'date'],
-            'tanggal_selesai' => ['nullable', 'date', 'after_or_equal:tanggal_mulai'],
-            'catatan'         => ['nullable', 'string', 'max:1000'],
+            'tanggal_mulai'         => ['required', 'date'],
+            'tanggal_selesai'       => ['required', 'date', 'after_or_equal:tanggal_mulai'],
+            'nama_penandatangan'    => ['required', 'string', 'max:150'],
+            'jabatan_penandatangan' => ['required', 'string', 'max:150'],
+            'lokasi_surat'          => ['required', 'string', 'max:100'],
+            'nama_pembimbing'       => ['required', 'string', 'max:150'],
+            'kontak_pembimbing'     => ['required', 'string', 'max:50'],
+            'catatan_surat'         => ['nullable', 'string', 'max:1000'],
+            'catatan'               => ['nullable', 'string', 'max:1000'],
         ], [
             'tanggal_mulai.required'         => 'Tanggal mulai magang wajib diisi.',
+            'tanggal_selesai.required'       => 'Tanggal selesai magang wajib diisi.',
             'tanggal_selesai.after_or_equal' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
-            'catatan.max'                    => 'Catatan maksimal 1000 karakter.',
+            'nama_penandatangan.required'    => 'Nama penandatangan wajib diisi.',
+            'jabatan_penandatangan.required' => 'Jabatan penandatangan wajib diisi.',
+            'lokasi_surat.required'          => 'Lokasi surat wajib diisi.',
+            'nama_pembimbing.required'       => 'Nama pembimbing wajib diisi.',
+            'kontak_pembimbing.required'     => 'Kontak pembimbing wajib diisi.',
+            'catatan_surat.max'              => 'Catatan surat maksimal 1000 karakter.',
         ]);
 
         if ($v->fails()) {
@@ -233,27 +260,38 @@ class KonfirmasiPenerimaanController extends Controller
         }
 
         $userId     = $request->user()->id;
-        $catatan    = $request->filled('catatan') ? trim((string) $request->input('catatan')) : null;
+        $catatan    = $request->filled('catatan') ? trim((string) $request->input('catatan')) : $request->input('catatan_surat');
         $idTerakhir = (int) RiwayatStatusLamaran::where('pendaftaran_id', $d->id)->max('id');
 
-        // Ubah status lamaran (kuota dan data Penempatan ditangani controller yang sudah ada).
-        $request->merge([
-            'status'        => 'diterima',
-            'catatan'       => $catatan,
-            'tanggal_mulai' => $request->input('tanggal_mulai'),
+        // Simpan langsung data penerimaan ke dalam tabel pendaftarans
+        $d->update([
+            'status'                => 'diterima',
+            'tanggal_mulai'         => $request->input('tanggal_mulai'),
+            'tanggal_selesai'       => $request->input('tanggal_selesai'),
+            'nama_penandatangan'    => $request->input('nama_penandatangan'),
+            'jabatan_penandatangan' => $request->input('jabatan_penandatangan'),
+            'lokasi_surat'          => $request->input('lokasi_surat'),
+            'nama_pembimbing'       => $request->input('nama_pembimbing'),
+            'kontak_pembimbing'     => $request->input('kontak_pembimbing'),
+            'catatan_surat'         => $request->input('catatan_surat'),
         ]);
 
-        $respons = app(PendaftarSayaStatusController::class)->__invoke($request, $id);
+        // Buat atau perbarui data Penempatan secara otomatis agar tempat_magang & riwayat berfungsi
+        Penempatan::updateOrCreate(
+            ['pendaftaran_id' => $d->id],
+            [
+                'siswa_id'      => $d->siswa_id,
+                'lowongan_id'   => $d->lowongan_id,
+                'tanggal_mulai' => $request->input('tanggal_mulai'),
+                'tanggal_selesai' => $request->input('tanggal_selesai'),
+                'status'        => 'berlangsung',
+            ]
+        );
 
-        if ($respons->getStatusCode() >= 300) {
-            return $respons;
-        }
+        // Catat riwayat status lamaran & kirim notifikasi
+        $this->kpPastikanRiwayat($d, 'diterima', $catatan, $userId, $idTerakhir);
 
-        // Pastikan riwayat keputusan dan notifikasi tercatat tepat satu kali.
-        $baru = Pendaftaran::find($d->id);
-        $this->kpPastikanRiwayat($baru, 'diterima', $catatan, $userId, $idTerakhir);
-
-        // --- TAMBAHAN: Otomatis tutup lowongan jika kuota terpenuhi setelah siswa diterima ---
+        // Otomatis tutup lowongan jika kuota terpenuhi setelah siswa diterima
         if ($l) {
             $jumlahDiterima = Pendaftaran::where('lowongan_id', $l->id)
                 ->where('status', 'diterima')
@@ -263,9 +301,8 @@ class KonfirmasiPenerimaanController extends Controller
                 $l->update(['status' => Lowongan::STATUS_TUTUP]);
             }
         }
-        // ---------------------------------------------------------------------------------
 
-        return $this->kpRespon(true, 'Siswa diterima dan pemberitahuan sudah dikirim.', [
+        return $this->kpRespon(true, 'Siswa diterima, data penempatan dibuat, dan pemberitahuan sudah dikirim.', [
             'lamaran_id'     => $d->id,
             'status_lamaran' => 'diterima',
         ]);
@@ -332,8 +369,18 @@ class KonfirmasiPenerimaanController extends Controller
             ->get();
 
         return $this->kpRespon(true, 'Berhasil mengambil riwayat keputusan.', [
-            'lamaran_id' => $d->id,
-            'riwayat'    => $rows->map(fn ($r) => $this->kpBentukKeputusan($r))->values(),
+            'lamaran_id'      => $d->id,
+            'data_penerimaan' => $d->status === 'diterima' ? [
+                'tanggal_mulai'         => $d->getAttribute('tanggal_mulai'),
+                'tanggal_selesai'       => $d->getAttribute('tanggal_selesai'),
+                'nama_penandatangan'    => $d->getAttribute('nama_penandatangan'),
+                'jabatan_penandatangan' => $d->getAttribute('jabatan_penandatangan'),
+                'lokasi_surat'          => $d->getAttribute('lokasi_surat'),
+                'nama_pembimbing'       => $d->getAttribute('nama_pembimbing'),
+                'kontak_pembimbing'     => $d->getAttribute('kontak_pembimbing'),
+                'catatan_surat'         => $d->getAttribute('catatan_surat'),
+            ] : null,
+            'riwayat'         => $rows->map(fn ($r) => $this->kpBentukKeputusan($r))->values(),
         ]);
     }
 
@@ -350,7 +397,6 @@ class KonfirmasiPenerimaanController extends Controller
         ];
     }
 
-    // Kalau controller status belum mencatat riwayat, catat di sini (sekaligus kirim notifikasi).
     private function kpPastikanRiwayat(Pendaftaran $d, string $status, ?string $catatan, int $userId, int $idTerakhir): void
     {
         $sudah = RiwayatStatusLamaran::where('pendaftaran_id', $d->id)
@@ -363,7 +409,6 @@ class KonfirmasiPenerimaanController extends Controller
         }
     }
 
-    // null = boleh lanjut. Kalau tidak: respons error 409.
     private function kpCekSiap(Pendaftaran $d, $l, bool $pakaiGate)
     {
         if ($d->status === 'dibatalkan') {
@@ -396,7 +441,6 @@ class KonfirmasiPenerimaanController extends Controller
         return Perusahaan::where('user_id', $request->user()->id)->first();
     }
 
-    // Kembalian: [lamaran, lowongan, null] atau [null, null, respons error].
     private function kpMilik(Request $request, $id): array
     {
         $p = $this->kpPerusahaan($request);

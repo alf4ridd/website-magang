@@ -67,7 +67,9 @@ class Lowongan extends Model
         return $this->hasMany(Penempatan::class);
     }
 
-    // Relasi ke Pendaftaran untuk menghitung kuota terisi berdasarkan status diterima
+    /**
+     * Relasi ke Pendaftaran untuk menghitung kuota terisi berdasarkan status diterima
+     */
     public function pendaftarans(): HasMany
     {
         return $this->hasMany(Pendaftaran::class, 'lowongan_id');
