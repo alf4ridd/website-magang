@@ -10,6 +10,7 @@ use App\Models\RiwayatVerifikasiDokumen;
 use App\Models\Siswa;
 use App\Models\User;
 use App\Support\LamaranFormatter;
+use App\Support\ProfilSiswa;
 use App\Support\VerifikasiLamaran;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,15 @@ use Illuminate\Validation\Rule;
 class VerifikasiDokumenController extends Controller
 {
     private const STATUS_DOKUMEN = ['sedang_diverifikasi', 'perlu_perbaikan', 'diterima', 'ditolak'];
+
+    private const FILTER_STATUS = [
+        'menunggu_verifikasi',
+        'sedang_diverifikasi',
+        'perlu_perbaikan',
+        'diterima',
+        'ditolak',
+        'dibatalkan',
+    ];
 
     // GET /api/perusahaan/verifikasi
     public function index(Request $request)
@@ -30,7 +40,7 @@ class VerifikasiDokumenController extends Controller
         }
 
         $v = Validator::make($request->all(), [
-            'status_verifikasi' => ['nullable', Rule::in(array_keys(VerifikasiLamaran::LABEL))],
+            'status_verifikasi' => ['nullable', Rule::in(self::FILTER_STATUS)],
             'lowongan_id'       => ['nullable', 'integer'],
             'q'                 => ['nullable', 'string', 'max:100'],
             'per_page'          => ['nullable', 'integer', 'min:1', 'max:50'],
@@ -52,13 +62,38 @@ class VerifikasiDokumenController extends Controller
         }
 
         if ($request->filled('status_verifikasi')) {
-            $query->where('status_verifikasi', $request->input('status_verifikasi'));
+            $filter = (string) $request->input('status_verifikasi');
+
+            if ($filter === 'ditolak') {
+                $query->where(function ($w) {
+                    $w->where('status', 'ditolak')
+                        ->orWhere(function ($sub) {
+                            $sub->whereNotIn('status', ['diterima', 'ditolak', 'dibatalkan'])
+                                ->where('status_verifikasi', 'ditolak');
+                        });
+                });
+            } elseif ($filter === 'dibatalkan') {
+                $query->where('status', 'dibatalkan');
+            } elseif ($filter === 'diterima') {
+                $query->where(function ($w) {
+                    $w->where('status', 'diterima')
+                        ->orWhere(function ($sub) {
+                            $sub->whereNotIn('status', ['ditolak', 'dibatalkan'])
+                                ->where('status_verifikasi', 'diterima');
+                        });
+                });
+            } else {
+                $query->whereNotIn('status', ['diterima', 'ditolak', 'dibatalkan'])
+                    ->where('status_verifikasi', $filter);
+            }
         }
 
         if ($request->filled('q')) {
             $kata     = '%' . $request->input('q') . '%';
             $siswaIds = Siswa::where('nama_lengkap', 'like', $kata)->pluck('id');
-            $posisiId = Lowongan::where('perusahaan_id', $p->id)->where('posisi', 'like', $kata)->pluck('id');
+            $posisiId = Lowongan::where('perusahaan_id', $p->id)
+                ->where('judul', 'like', $kata)
+                ->pluck('id');
 
             $query->where(function ($w) use ($siswaIds, $posisiId) {
                 $w->whereIn('siswa_id', $siswaIds)->orWhereIn('lowongan_id', $posisiId);
@@ -68,7 +103,7 @@ class VerifikasiDokumenController extends Controller
         $hasil = $query->orderByDesc('created_at')->orderByDesc('id')
             ->paginate((int) $request->input('per_page', 10));
 
-        $siswa    = Siswa::whereIn('id', $hasil->pluck('siswa_id')->all())->get()->keyBy('id');
+        $siswa    = Siswa::with('user')->whereIn('id', $hasil->pluck('siswa_id')->all())->get()->keyBy('id');
         $lowongan = Lowongan::whereIn('id', $hasil->pluck('lowongan_id')->all())->get()->keyBy('id');
 
         $items = $hasil->getCollection()->map(function ($d) use ($siswa, $lowongan) {
@@ -85,22 +120,23 @@ class VerifikasiDokumenController extends Controller
             $status = $d->getAttribute('status_verifikasi') ?: 'menunggu_verifikasi';
 
             return [
-                'id'                     => $d->id,
-                'status_lamaran'         => $d->status,
-                'status_verifikasi'      => $status,
+                'id'                      => $d->id,
+                'status_lamaran'          => $d->status,
+                'status_verifikasi'       => $status,
                 'status_verifikasi_label' => VerifikasiLamaran::label($status),
-                'tanggal_daftar'         => optional($d->created_at)->toDateTimeString(),
-                'jumlah_dokumen'         => $jumlah,
-                'siswa'                  => $s ? [
+                'tanggal_daftar'          => optional($d->created_at)->toDateTimeString(),
+                'jumlah_dokumen'          => $jumlah,
+                'siswa'                   => $s ? [
                     'id'           => $s->id,
                     'nama_lengkap' => $s->getAttribute('nama_lengkap'),
                     'nis'          => $s->getAttribute('nis'),
                     'jurusan'      => $s->getAttribute('jurusan'),
                     'kelas'        => $s->getAttribute('kelas'),
+                    'foto'         => ProfilSiswa::fotoUrlTerverifikasi($s),
                 ] : null,
-                'lowongan'               => $l ? [
+                'lowongan'                => $l ? [
                     'id'     => $l->id,
-                    'posisi' => $l->getAttribute('posisi'),
+                    'posisi' => $l->getAttribute('judul'),
                 ] : null,
             ];
         })->values();
@@ -125,12 +161,12 @@ class VerifikasiDokumenController extends Controller
             return $err;
         }
 
-        $siswa = Siswa::find($d->siswa_id);
+        $siswa = Siswa::with('user')->find($d->siswa_id);
 
         $dataSiswa = null;
 
         if ($siswa) {
-            $kurang = array_column(\App\Support\ProfilSiswa::kelengkapan($siswa)['belum_lengkap'], 'label');
+            $kurang = array_column(ProfilSiswa::kelengkapan($siswa)['belum_lengkap'], 'label');
 
             $dataSiswa = [
                 'data'          => LamaranFormatter::siswa($siswa),
@@ -193,8 +229,8 @@ class VerifikasiDokumenController extends Controller
             return $err;
         }
 
-        if ($d->status === 'dibatalkan') {
-            return $this->vfRespon(false, 'Lamaran sudah dibatalkan siswa.', null, 409);
+        if ($errStatus = $this->vfCekStatusDapatDiubah($d)) {
+            return $errStatus;
         }
 
         $userId = $request->user()->id;
@@ -227,8 +263,8 @@ class VerifikasiDokumenController extends Controller
             return $this->vfRespon(false, 'Jenis dokumen tidak dikenal.', null, 404);
         }
 
-        if ($d->status === 'dibatalkan') {
-            return $this->vfRespon(false, 'Lamaran sudah dibatalkan siswa.', null, 409);
+        if ($errStatus = $this->vfCekStatusDapatDiubah($d)) {
+            return $errStatus;
         }
 
         $perluCatatan = in_array($request->input('status'), ['perlu_perbaikan', 'ditolak'], true);
@@ -297,8 +333,8 @@ class VerifikasiDokumenController extends Controller
             return $err;
         }
 
-        if ($d->status === 'dibatalkan') {
-            return $this->vfRespon(false, 'Lamaran sudah dibatalkan siswa.', null, 409);
+        if ($errStatus = $this->vfCekStatusDapatDiubah($d)) {
+            return $errStatus;
         }
 
         $catatan = null;
@@ -349,6 +385,16 @@ class VerifikasiDokumenController extends Controller
             $status === 'diterima' ? 'Semua dokumen diterima.' : 'Semua dokumen ditolak.',
             $this->vfRingkasDokumen($d->fresh())
         );
+    }
+
+    private function vfCekStatusDapatDiubah(Pendaftaran $d)
+    {
+        return match ($d->status) {
+            'dibatalkan' => $this->vfRespon(false, 'Lamaran sudah dibatalkan siswa.', null, 409),
+            'diterima'   => $this->vfRespon(false, 'Lamaran sudah diterima sehingga status dokumen tidak dapat diubah.', null, 409),
+            'ditolak'    => $this->vfRespon(false, 'Lamaran sudah ditolak sehingga status dokumen tidak dapat diubah.', null, 409),
+            default      => null,
+        };
     }
 
     // Ubah satu dokumen dan catat riwayatnya. Dipanggil di dalam transaksi.

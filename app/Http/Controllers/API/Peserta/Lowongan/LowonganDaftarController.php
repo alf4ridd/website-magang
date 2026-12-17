@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\API\Peserta\Lowongan;
 
 use App\Models\Lowongan;
+use App\Models\Pendaftaran;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -27,16 +28,15 @@ class LowonganDaftarController extends BaseLowonganController
             return $this->gagalValidasi($validator->errors());
         }
 
-        // Query Lowongan dengan withCount menggunakan relasi 'pendaftarans' berstatus 'diterima'
+        // Konsisten dengan landing & BaseLowonganController::hitungTerisi(): jumlah pendaftaran berstatus diterima
         $query = Lowongan::query()
             ->withCount([
-                'pendaftarans as terisi' => fn ($q) => $q->where('status', 'diterima'),
+                'pendaftarans as terisi' => fn ($q) => $q->where('status', Pendaftaran::STATUS_DITERIMA),
             ])
             ->where(function ($w) {
                 $w->whereNull('tanggal_buka')->orWhereDate('tanggal_buka', '<=', today());
             });
 
-        // Cari nama perusahaan dan posisi
         if ($request->filled('q')) {
             $kata = $request->q;
             $query->where(function ($w) use ($kata) {
@@ -45,7 +45,6 @@ class LowonganDaftarController extends BaseLowonganController
             });
         }
 
-        // Filter bidang, lokasi, sistem kerja
         if ($request->filled('bidang')) {
             $query->where('bidang', $request->bidang);
         }
@@ -58,7 +57,6 @@ class LowonganDaftarController extends BaseLowonganController
             $query->where('tipe_kerja', $request->sistem_kerja);
         }
 
-        // Bawaan: hanya lowongan aktif (yang lewat batas pendaftaran tidak ikut)
         $status = $request->input('status', 'aktif');
 
         if ($status === 'aktif') {
@@ -73,7 +71,6 @@ class LowonganDaftarController extends BaseLowonganController
             });
         }
 
-        // Terbaru di atas
         $query->orderByDesc('tanggal_buka')->orderByDesc('id');
 
         $perPage = min(max((int) $request->input('per_page', 10), 1), 50);

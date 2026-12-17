@@ -50,7 +50,9 @@ abstract class BasePerusahaanController extends Controller
 
     protected function cariPerusahaan($id): ?Perusahaan
     {
-        return Perusahaan::with('user')->withCount($this->hitunganLowongan())->find($id);
+        return Perusahaan::with(['user', 'diverifikasiOleh'])
+            ->withCount($this->hitunganLowongan())
+            ->find($id);
     }
 
     protected function cariLowongan(Perusahaan $p, $lowonganId): ?Lowongan
@@ -85,6 +87,8 @@ abstract class BasePerusahaanController extends Controller
 
     protected function format(Perusahaan $p): array
     {
+        $admin = $p->relationLoaded('diverifikasiOleh') ? $p->diverifikasiOleh : null;
+
         return [
             'id'                => $p->id,
             'nama'              => $p->nama,
@@ -99,6 +103,12 @@ abstract class BasePerusahaanController extends Controller
             'pesan_status'      => $p->pesanStatus(),
             'alasan_penolakan'  => $p->alasan_penolakan,
             'diverifikasi_pada' => $p->diverifikasi_pada?->format('Y-m-d H:i:s'),
+            'diverifikasi_oleh' => $p->diverifikasi_oleh,
+            'diproses_oleh'     => $admin ? [
+                'id'       => $admin->id,
+                'username' => $admin->username,
+                'email'    => $admin->email,
+            ] : null,
             'akun'              => $p->relationLoaded('user') && $p->user ? [
                 'email'    => $p->user->email,
                 'username' => $p->user->username,
@@ -113,8 +123,9 @@ abstract class BasePerusahaanController extends Controller
     protected function formatLowongan(Lowongan $l): array
     {
         $terisi     = (int) ($l->terisi ?? 0);
-        $sisaKuota  = max($l->kuota - $terisi, 0);
-        $kuotaPenuh = $terisi >= $l->kuota;
+        $kuota      = (int) ($l->kuota ?? 0);
+        $sisaKuota  = max($kuota - $terisi, 0);
+        $kuotaPenuh = $terisi >= $kuota;
         $lewat      = $l->tanggal_tutup && $l->tanggal_tutup->lt(today());
 
         return [
@@ -130,7 +141,7 @@ abstract class BasePerusahaanController extends Controller
             'tipe_kerja'         => $l->tipe_kerja,
             'sistem_kerja'       => Lowongan::LABEL_TIPE_KERJA[$l->tipe_kerja] ?? $l->tipe_kerja,
             'durasi_bulan'       => $l->durasi_bulan,
-            'kuota'              => $l->kuota,
+            'kuota'              => $kuota,
             'terisi'             => $terisi,
             'sisa_kuota'         => $sisaKuota,
             'kuota_penuh'        => $kuotaPenuh,

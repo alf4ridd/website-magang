@@ -14,6 +14,8 @@ class ProfilSiswa
     public const JURUSAN       = ['PPLG', 'DKV', 'BC', 'TKJT'];
     public const JENIS_KELAMIN = ['Laki-laki', 'Perempuan'];
 
+    protected static ?string $kolomFotoCache = null;
+
     // Field wajib agar profil dianggap lengkap (NPSN dan foto opsional).
     public const WAJIB = [
         'nama_lengkap'  => 'Nama lengkap',
@@ -31,13 +33,30 @@ class ProfilSiswa
         'tahun_ajaran'  => 'Tahun ajaran',
     ];
 
+    protected static function ambilNilai($sumber, string $key)
+    {
+        if (is_array($sumber)) {
+            return $sumber[$key] ?? null;
+        }
+
+        if (is_object($sumber)) {
+            if (method_exists($sumber, 'getAttribute')) {
+                return $sumber->getAttribute($key);
+            }
+
+            return $sumber->{$key} ?? null;
+        }
+
+        return null;
+    }
+
     public static function userDari($siswa)
     {
-        if (method_exists($siswa, 'user') && $siswa->user) {
+        if (is_object($siswa) && method_exists($siswa, 'user') && $siswa->user) {
             return $siswa->user;
         }
 
-        $uid = $siswa->getAttribute('user_id');
+        $uid = self::ambilNilai($siswa, 'user_id');
 
         return $uid ? User::find($uid) : null;
     }
@@ -53,18 +72,18 @@ class ProfilSiswa
                 return ($user ?? self::userDari($siswa))?->no_telepon;
 
             case 'nama_lengkap':
-                return $siswa->getAttribute('nama_lengkap') ?: ($user ?? self::userDari($siswa))?->name;
+                return self::ambilNilai($siswa, 'nama_lengkap') ?: ($user ?? self::userDari($siswa))?->name;
 
             case 'asal_sekolah':
-                return $siswa->getAttribute('asal_sekolah') ?? $siswa->getAttribute('sekolah');
+                return self::ambilNilai($siswa, 'asal_sekolah') ?? self::ambilNilai($siswa, 'sekolah');
 
             case 'tanggal_lahir':
-                $t = $siswa->getAttribute('tanggal_lahir');
+                $t = self::ambilNilai($siswa, 'tanggal_lahir');
 
                 return $t ? Carbon::parse($t)->format('Y-m-d') : null;
 
             default:
-                return $siswa->getAttribute($field);
+                return self::ambilNilai($siswa, $field);
         }
     }
 
@@ -91,26 +110,89 @@ class ProfilSiswa
 
     public static function kolomFoto(): string
     {
+        if (self::$kolomFotoCache !== null) {
+            return self::$kolomFotoCache;
+        }
+
         $tabel = (new Siswa())->getTable();
 
         foreach (['foto', 'foto_profil', 'foto_path', 'avatar'] as $k) {
             if (Schema::hasColumn($tabel, $k)) {
-                return $k;
+                return self::$kolomFotoCache = $k;
             }
         }
 
-        return 'foto';
+        return self::$kolomFotoCache = 'foto';
+    }
+
+    public static function pathFoto($siswa): ?string
+    {
+        if (!$siswa) {
+            return null;
+        }
+
+        $v = self::ambilNilai($siswa, self::kolomFoto());
+
+        if (!is_string($v) || trim($v) === '') {
+            return null;
+        }
+
+        $v = trim($v);
+
+        if (str_starts_with($v, 'http://') || str_starts_with($v, 'https://')) {
+            return $v;
+        }
+
+        $bersih = preg_replace('#^(public/|storage/)#', '', ltrim($v, '/'));
+
+        return $bersih !== '' ? $bersih : null;
     }
 
     public static function fotoUrl($siswa): ?string
     {
-        $v = $siswa->getAttribute(self::kolomFoto());
+        $path = self::pathFoto($siswa);
 
-        if (!$v) {
+        if (!$path) {
             return null;
         }
 
-        return str_starts_with($v, 'http') ? $v : Storage::disk('public')->url($v);
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
+        $cleanPath = ltrim($path, '/');
+
+        $host = request()?->getSchemeAndHttpHost();
+        if ($host) {
+            return $host . '/storage/' . $cleanPath;
+        }
+
+        $baseUrl = rtrim((string) config('filesystems.disks.public.url', ''), '/');
+        if ($baseUrl !== '') {
+            return $baseUrl . '/' . $cleanPath;
+        }
+
+        return url('/storage/' . $cleanPath);
+    }
+
+    public static function fotoUrlTerverifikasi($siswa): ?string
+    {
+        $path = self::pathFoto($siswa);
+
+        if (!$path) {
+            return null;
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return self::fotoUrl($siswa);
+        }
+
+        $pathDisk = preg_replace('#^(public/|storage/)#', '', ltrim($path, '/'));
+        if ($pathDisk === '' || !Storage::disk('public')->exists($pathDisk)) {
+            return null;
+        }
+
+        return self::fotoUrl($siswa);
     }
 
     public static function normalisasiTelepon(string $no): string
@@ -134,7 +216,7 @@ class ProfilSiswa
         $n    = fn (string $f) => self::nilai($siswa, $f, $user);
 
         return [
-            'profil_sudah_dibuat' => (bool) $siswa->exists,
+            'profil_sudah_dibuat' => is_object($siswa) ? (bool) ($siswa->exists ?? true) : !empty($siswa),
             'data_pribadi' => [
                 'nama_lengkap'  => $n('nama_lengkap'),
                 'username'      => $user?->username,
@@ -146,7 +228,8 @@ class ProfilSiswa
                 'email'         => $n('email'),
                 'no_telepon'    => $n('no_telepon'),
                 'alamat'        => $n('alamat'),
-                'foto'          => self::fotoUrl($siswa),
+                'foto_path'     => self::pathFoto($siswa),
+                'foto'          => self::fotoUrlTerverifikasi($siswa),
             ],
             'data_akademik' => [
                 'asal_sekolah' => $n('asal_sekolah'),

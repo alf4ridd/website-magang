@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
+use App\Models\Perusahaan;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -41,6 +42,38 @@ class LoginController extends Controller
                 'message' => 'Akun Anda nonaktif. Hubungi admin.',
                 'data'    => null,
             ], 403);
+        }
+
+        if ($user->role === User::ROLE_PERUSAHAAN) {
+            $perusahaan = Perusahaan::where('user_id', $user->id)->first();
+
+            if (!$perusahaan) {
+                return response()->json([
+                    'status'  => false,
+                    'message' => 'Profil perusahaan tidak ditemukan.',
+                    'data'    => null,
+                ], 403);
+            }
+
+            if ($perusahaan->status !== Perusahaan::STATUS_AKTIF) {
+                $data = ['status' => $perusahaan->status];
+
+                if ($perusahaan->status === Perusahaan::STATUS_DITOLAK) {
+                    $data['alasan'] = $perusahaan->alasan_penolakan;
+                }
+
+                $pesan = match ($perusahaan->status) {
+                    Perusahaan::STATUS_PENDING => 'Akun perusahaan masih menunggu verifikasi admin.',
+                    Perusahaan::STATUS_DITOLAK => 'Pendaftaran perusahaan ditolak. Alasan: ' . ($perusahaan->alasan_penolakan ?: '-'),
+                    default                    => 'Akun perusahaan tidak aktif.',
+                };
+
+                return response()->json([
+                    'status'  => false,
+                    'message' => $pesan,
+                    'data'    => $data,
+                ], 403);
+            }
         }
 
         return response()->json([

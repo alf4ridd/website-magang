@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\API\Perusahaan;
 
+use App\Support\ProfilSiswa;
 use Illuminate\Http\Request;
 
 class LowonganSayaPendaftarController extends BasePerusahaanController
@@ -27,7 +28,7 @@ class LowonganSayaPendaftarController extends BasePerusahaanController
             return $this->respon(false, 'Fitur pendaftaran belum tersedia.', null, 501);
         }
 
-        $query = $kelas::with('siswa')->where('lowongan_id', $l->id);
+        $query = $kelas::with(['siswa', 'siswa.user'])->where('lowongan_id', $l->id);
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
@@ -49,6 +50,7 @@ class LowonganSayaPendaftarController extends BasePerusahaanController
                     'nama_lengkap' => $d->siswa->nama_lengkap,
                     'kelas'        => $d->siswa->kelas,
                     'jurusan'      => $d->siswa->jurusan,
+                    'foto'         => ProfilSiswa::fotoUrlTerverifikasi($d->siswa),
                 ] : null,
             ])->values(),
             'meta'    => [

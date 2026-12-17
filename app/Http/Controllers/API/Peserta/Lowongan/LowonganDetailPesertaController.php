@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\API\Peserta\Lowongan;
 
 use App\Models\Lowongan;
-use App\Models\Penempatan;
+use App\Models\Pendaftaran;
 
 class LowonganDetailPesertaController extends BaseLowonganController
 {
@@ -11,7 +11,7 @@ class LowonganDetailPesertaController extends BaseLowonganController
     public function __invoke($id)
     {
         $lowongan = Lowongan::withCount([
-                'penempatans as terisi' => fn ($q) => $q->where('status', Penempatan::STATUS_BERLANGSUNG),
+                'pendaftarans as terisi' => fn ($q) => $q->where('status', Pendaftaran::STATUS_DITERIMA),
             ])
             ->find($id);
 

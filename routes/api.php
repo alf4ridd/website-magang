@@ -21,6 +21,7 @@ use App\Http\Controllers\API\Admin\Lowongan\LowonganRingkasanController;
 use App\Http\Controllers\API\Admin\Magang\MagangDetailController;
 use App\Http\Controllers\API\Admin\Magang\MagangSiswaListController;
 use App\Http\Controllers\API\Admin\Pendaftaran\PendaftaranListController;
+use App\Http\Controllers\API\Admin\Pendaftaran\PendaftaranDetailController;
 use App\Http\Controllers\API\Admin\Perusahaan\AdminPerusahaanController;
 use App\Http\Controllers\API\Admin\Siswa\SiswaCariController;
 use App\Http\Controllers\API\Admin\Siswa\SiswaDetailController;
@@ -44,6 +45,7 @@ use App\Http\Controllers\API\Perusahaan\PendaftarSayaDetailController;
 use App\Http\Controllers\API\Perusahaan\PendaftarSayaDokumenController;
 use App\Http\Controllers\API\Perusahaan\PendaftarSayaListController;
 use App\Http\Controllers\API\Perusahaan\PendaftarSiswaDetailController;
+use App\Http\Controllers\API\Perusahaan\PerusahaanAkunController;
 use App\Http\Controllers\API\Perusahaan\PerusahaanAuthController;
 use App\Http\Controllers\API\Perusahaan\PerusahaanProfilController;
 use App\Http\Controllers\API\Perusahaan\ProfilPerusahaanUpdateController;
@@ -64,7 +66,6 @@ use App\Http\Controllers\API\Peserta\Lamaran\TimelineLamaranController;
 use App\Http\Controllers\API\Peserta\Lowongan\LowonganDaftarController;
 use App\Http\Controllers\API\Peserta\Lowongan\LowonganDetailPesertaController;
 use App\Http\Controllers\API\Peserta\Lowongan\LowonganOpsiController;
-use App\Http\Controllers\API\Peserta\Lowongan\PendaftaranAjukanController;
 use App\Http\Controllers\API\Peserta\NotifikasiController;
 use App\Http\Controllers\API\Peserta\PasswordUbahController;
 use App\Http\Controllers\API\Peserta\EmailUbahController;
@@ -170,7 +171,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::put('/profil', ProfilUpdateController::class);
             Route::post('/profil/foto', ProfilFotoController::class);
             Route::get('/profil/kelengkapan', ProfilKelengkapanController::class);
-            
+
             Route::get('/pilihan-tahun-ajaran', [ProfilController::class, 'getPilihanTahunAjaran']);
 
             // Pengaturan akun
@@ -188,9 +189,6 @@ Route::middleware('auth:sanctum')->group(function () {
                 ->whereNumber('id');
 
             Route::post('/lowongan/{id}/lamar', LamarKirimController::class)
-                ->whereNumber('id');
-
-            Route::post('/lowongan/{id}/daftar', PendaftaranAjukanController::class)
                 ->whereNumber('id');
 
             // Lamaran
@@ -245,6 +243,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::put('/email', [PerusahaanProfilController::class, 'email']);
             Route::put('/password', [PerusahaanProfilController::class, 'password']);
             Route::post('/ajukan-ulang', [PerusahaanProfilController::class, 'ajukanUlang']);
+            Route::delete('/akun', [PerusahaanAkunController::class, 'destroy']);
 
 
             Route::middleware(EnsurePerusahaanAktif::class)->group(function () {
@@ -342,6 +341,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::put('/ganti-email', [AdminProfilController::class, 'updateEmail']);
 
             Route::get('/pendaftaran', PendaftaranListController::class);
+            Route::get('/pendaftaran/{id}', PendaftaranDetailController::class)
+                ->whereNumber('id');
 
             Route::get('/siswa', SiswaListController::class);
             Route::get('/siswa/cari', SiswaCariController::class);

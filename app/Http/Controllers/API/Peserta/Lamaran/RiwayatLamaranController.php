@@ -45,7 +45,7 @@ class RiwayatLamaranController extends BaseLamaranController
         }
 
         if ($request->filled('q')) {
-            $ids = Lowongan::where('posisi', 'like', '%' . $request->input('q') . '%')->pluck('id');
+            $ids = Lowongan::where('judul', 'like', '%' . $request->input('q') . '%')->pluck('id');
             $query->whereIn('lowongan_id', $ids);
         }
 
@@ -59,14 +59,14 @@ class RiwayatLamaranController extends BaseLamaranController
             $l = $lowongan->get($d->lowongan_id);
 
             return [
-                'id'             => $d->id,
-                'status'         => $d->status,
-                'status_label'   => RiwayatLamaran::label($d->status),
-                'tanggal_daftar' => optional($d->created_at)->toDateTimeString(),
-                'diperbarui'     => optional($d->updated_at)->toDateTimeString(),
-                'catatan'        => $d->getAttribute('catatan'),
+                'id'              => $d->id,
+                'status'          => $d->status,
+                'status_label'    => RiwayatLamaran::label($d->status),
+                'tanggal_daftar'  => optional($d->created_at)->toDateTimeString(),
+                'diperbarui'      => optional($d->updated_at)->toDateTimeString(),
+                'catatan'         => $d->getAttribute('catatan'),
                 'bisa_dibatalkan' => $d->status === Pendaftaran::STATUS_MENUNGGU,
-                'lowongan'       => $l ? Arr::only(LamaranFormatter::lowongan($l), ['id', 'posisi', 'perusahaan']) : null,
+                'lowongan'        => $l ? Arr::only(LamaranFormatter::lowongan($l), ['id', 'posisi', 'perusahaan']) : null,
             ];
         })->values();
 

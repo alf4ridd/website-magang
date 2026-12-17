@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\API\Peserta\Lamaran;
 
 use App\Http\Controllers\API\Peserta\Lowongan\BaseLowonganController;
+use App\Models\Lowongan;
 use App\Models\Pendaftaran;
 use App\Models\Siswa;
 use App\Support\LamaranFormatter;
@@ -27,7 +28,7 @@ abstract class BaseLamaranController extends BaseLowonganController
     protected function hitungKuota($l): array
     {
         $kuota  = (int) $l->getAttribute('kuota');
-        $terisi = method_exists($l, 'penempatans') ? $l->penempatans()->count() : 0;
+        $terisi = $l instanceof Lowongan ? $this->hitungTerisi($l) : 0;
 
         return [
             'kuota'       => $kuota,
@@ -37,9 +38,32 @@ abstract class BaseLamaranController extends BaseLowonganController
         ];
     }
 
+    // Hanya lamaran berstatus 'menunggu' atau 'diterima' yang dianggap lamaran aktif.
     protected function sudahMendaftar($l, $siswa): bool
     {
-        return Pendaftaran::where('siswa_id', $siswa->id)->where('lowongan_id', $l->id)->exists();
+        return Pendaftaran::where('siswa_id', $siswa->id)
+            ->where('lowongan_id', $l->id)
+            ->whereIn('status', self::STATUS_LAMARAN_AKTIF)
+            ->exists();
+    }
+
+    // Kompatibel dengan signature parent: pernahDitolak(Lowongan $l): bool
+    protected function pernahDitolak(Lowongan $l): bool
+    {
+        return parent::pernahDitolak($l);
+    }
+
+    // Cek apakah $siswa tertentu pernah ditolak pada lowongan ini
+    protected function pernahDitolakSiswa($l, $siswa): bool
+    {
+        if (!$siswa) {
+            return false;
+        }
+
+        return Pendaftaran::where('siswa_id', $siswa->id)
+            ->where('lowongan_id', $l->id)
+            ->where('status', Pendaftaran::STATUS_DITOLAK)
+            ->exists();
     }
 
     // null = boleh melamar. Kalau tidak: [pesan, kode HTTP].
@@ -64,7 +88,11 @@ abstract class BaseLamaranController extends BaseLowonganController
         }
 
         if ($this->sudahMendaftar($l, $siswa)) {
-            return ['Anda sudah mendaftar ke lowongan ini.', 409];
+            return ['Anda masih memiliki lamaran aktif pada lowongan ini.', 409];
+        }
+
+        if ($this->pernahDitolakSiswa($l, $siswa)) {
+            return ['Lamaran Anda sebelumnya pada lowongan ini ditolak sehingga tidak dapat diajukan ulang.', 409];
         }
 
         if (!LamaranFormatter::jurusanSesuai($l, $siswa)) {

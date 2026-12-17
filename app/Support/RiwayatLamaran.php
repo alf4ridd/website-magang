@@ -62,7 +62,7 @@ class RiwayatLamaran
             return;
         }
 
-        $posisi = optional(Lowongan::find($d->lowongan_id))->getAttribute('posisi') ?: 'lowongan magang';
+        $posisi = optional(Lowongan::find($d->lowongan_id))->getAttribute('judul') ?: 'lowongan magang';
 
         $pesan = match ($statusBaru) {
             'menunggu'   => "Lamaran Anda untuk {$posisi} berhasil dikirim dan menunggu konfirmasi perusahaan.",

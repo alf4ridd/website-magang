@@ -2,112 +2,183 @@
 
 namespace App\Http\Controllers\API\Perusahaan;
 
+use App\Http\Controllers\Controller;
 use App\Models\Perusahaan;
 use App\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 
-class PerusahaanAuthController extends BasePerusahaanController
+class PerusahaanAuthController extends Controller
 {
-    // POST /api/perusahaan/register   (form-data atau JSON)
-    public function register(Request $request)
+    // POST /api/perusahaan/register
+    public function register(Request $request): JsonResponse
     {
-        $aturan = array_merge($this->aturanPerusahaan(), $this->aturanAkun(), [
-            'alamat'     => 'required|string',
-            'no_telepon' => ['required', 'max:20', 'regex:' . self::REGEX_TELEPON],
-            'logo'       => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
+        $validator = Validator::make($request->all(), [
+            'nama'       => ['required', 'string', 'min:2', 'max:150'],
+            'email'      => ['required', 'email', 'max:150', 'unique:users,email'],
+            'username'   => ['required', 'string', 'min:3', 'max:50', 'unique:users,username'],
+            'password'   => ['required', 'string', 'min:6', 'max:100'],
+            'bidang'     => ['nullable', 'string', 'max:100'],
+            'alamat'     => ['nullable', 'string', 'max:500'],
+            'no_telepon' => ['nullable', 'string', 'max:30'],
+            'website'    => ['nullable', 'string', 'max:150'],
+            'deskripsi'  => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $validator = Validator::make($request->all(), $aturan, $this->pesanPerusahaan());
-
         if ($validator->fails()) {
-            return $this->gagalValidasi($validator->errors());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Validasi pendaftaran perusahaan gagal.',
+                'errors'  => $validator->errors(),
+            ], 422);
         }
 
-        $perusahaan = DB::transaction(function () use ($request) {
-            $user = new User();
-            $user->forceFill(array_merge([
-                'email'    => $request->email,
-                'username' => $request->username,
-                'password' => Hash::make($request->password),
-                'role'     => self::ROLE,
-            ], $this->kolomNamaUser($request->nama)))->save();
+        $validated = $validator->validated();
 
-            $logo = $request->hasFile('logo')
-                ? $request->file('logo')->store('logos', 'public')
-                : null;
+        $perusahaan = DB::transaction(function () use ($validated) {
+            $user = User::create([
+                'name'       => trim($validated['nama']),
+                'email'      => trim($validated['email']),
+                'username'   => trim($validated['username']),
+                'no_telepon' => $validated['no_telepon'] ?? null,
+                'password'   => Hash::make($validated['password']),
+                'role'       => User::ROLE_PERUSAHAAN,
+                'status'     => User::STATUS_AKTIF,
+            ]);
 
             return Perusahaan::create([
-                'user_id'    => $user->id,
-                'nama'       => $request->nama,
-                'bidang'     => $request->bidang,
-                'alamat'     => $request->alamat,
-                'no_telepon' => $request->no_telepon,
-                'website'    => $request->website,
-                'deskripsi'  => $request->deskripsi,
-                'logo'       => $logo,
-                'status'     => Perusahaan::STATUS_PENDING,
+                'user_id'          => $user->id,
+                'nama'             => trim($validated['nama']),
+                'bidang'           => $validated['bidang'] ?? null,
+                'alamat'           => $validated['alamat'] ?? null,
+                'no_telepon'       => $validated['no_telepon'] ?? null,
+                'website'          => $validated['website'] ?? null,
+                'deskripsi'        => $validated['deskripsi'] ?? null,
+                'status'           => Perusahaan::STATUS_PENDING,
+                'alasan_penolakan' => null,
             ]);
         });
 
-        return $this->respon(
-            true,
-            'Registrasi berhasil. Akun Anda menunggu verifikasi admin.',
-            $this->format($perusahaan->load('user')),
-            201
-        );
+        return response()->json([
+            'status'  => true,
+            'message' => 'Pendaftaran perusahaan berhasil. Menunggu verifikasi admin.',
+            'data'    => $perusahaan->load('user'),
+        ], 201);
     }
 
     // POST /api/perusahaan/login
-    public function login(Request $request)
+    public function login(Request $request): JsonResponse
     {
-        $validator = Validator::make($request->all(), [
-            'email'    => 'required|email',
-            'password' => 'required|string',
-        ], [
-            'email.required'    => 'Email wajib diisi.',
-            'email.email'       => 'Format email tidak valid.',
-            'password.required' => 'Password wajib diisi.',
+        $credentials = $request->validate([
+            'login'    => ['nullable', 'string'],
+            'email'    => ['nullable', 'string'],
+            'username' => ['nullable', 'string'],
+            'password' => ['required', 'string'],
         ]);
 
-        if ($validator->fails()) {
-            return $this->gagalValidasi($validator->errors());
+        $identifier = trim((string) (
+            $credentials['login']
+            ?? $credentials['email']
+            ?? $credentials['username']
+            ?? ''
+        ));
+
+        if ($identifier === '') {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Email atau username wajib diisi.',
+            ], 422);
         }
 
-        $user = User::where('email', $request->email)->where('role', self::ROLE)->first();
-
-        if (!$user || !Hash::check($request->password, $user->password)) {
-            return $this->respon(false, 'Email atau password salah.', null, 401);
-        }
-
-        $p = Perusahaan::with('user')
-            ->withCount($this->hitunganLowongan())
-            ->where('user_id', $user->id)
+        $user = User::with('perusahaan')
+            ->where(function ($q) use ($identifier): void {
+                $q->where('email', $identifier)
+                    ->orWhere('username', $identifier);
+            })
             ->first();
 
-        if (!$p) {
-            return $this->profilTidakAda();
+        if (!$user || !Hash::check($credentials['password'], (string) $user->password)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Kredensial login tidak valid.',
+            ], 401);
         }
 
-        // Semua status boleh login supaya perusahaan bisa melihat status
-        // verifikasi atau alasan penolakan. Akses lowongan dibatasi oleh
-        // middleware EnsurePerusahaanAktif.
-        $token = $user->createToken('perusahaan')->plainTextToken;
+        if ($user->role !== User::ROLE_PERUSAHAAN) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Akun ini bukan akun perusahaan.',
+            ], 403);
+        }
 
-        return $this->respon(true, 'Login berhasil.', [
-            'token'      => $token,
-            'token_type' => 'Bearer',
-            'perusahaan' => $this->format($p),
+        $perusahaan = $user->perusahaan;
+        if (!$perusahaan) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Profil perusahaan tidak ditemukan.',
+            ], 403);
+        }
+
+        $status = (string) $perusahaan->status;
+
+        if ($status === Perusahaan::STATUS_PENDING) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Akun perusahaan masih menunggu verifikasi admin.',
+                'data'    => [
+                    'status' => Perusahaan::STATUS_PENDING,
+                ],
+            ], 403);
+        }
+
+        if ($status === Perusahaan::STATUS_DITOLAK) {
+            $alasan = (string) ($perusahaan->alasan_penolakan ?? '');
+
+            return response()->json([
+                'status'  => false,
+                'message' => 'Pendaftaran perusahaan ditolak. Alasan: ' . $alasan,
+                'data'    => [
+                    'status' => Perusahaan::STATUS_DITOLAK,
+                    'alasan' => $alasan,
+                ],
+            ], 403);
+        }
+
+        if ($status !== Perusahaan::STATUS_AKTIF) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Akun perusahaan tidak aktif.',
+                'data'    => [
+                    'status' => $status,
+                ],
+            ], 403);
+        }
+
+        $token = $user->createToken('perusahaan-token')->plainTextToken;
+        $profil = $user->profil();
+        $profil['role'] = User::ROLE_PERUSAHAAN;
+
+        return response()->json([
+            'status'  => true,
+            'message' => 'Berhasil login.',
+            'data'    => [
+                'token' => $token,
+                'user'  => $profil,
+            ],
         ]);
     }
 
     // POST /api/perusahaan/logout
-    public function logout(Request $request)
+    public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()?->delete();
+        $request->user()?->currentAccessToken()?->delete();
 
-        return $this->respon(true, 'Berhasil logout.');
+        return response()->json([
+            'status'  => true,
+            'message' => 'Logout berhasil.',
+        ]);
     }
 }

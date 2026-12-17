@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API\Peserta\Lamaran;
 
 use App\Models\Pendaftaran;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class LamaranBatalController extends BaseLamaranController
 {
@@ -16,24 +17,46 @@ class LamaranBatalController extends BaseLamaranController
             return $this->respon(false, 'Lengkapi profil siswa terlebih dahulu.', null, 422);
         }
 
-        $d = Pendaftaran::where('siswa_id', $siswa->id)->find($id);
+        try {
+            $d = DB::transaction(function () use ($siswa, $id) {
+                $lamaran = Pendaftaran::where('siswa_id', $siswa->id)
+                    ->where('id', $id)
+                    ->lockForUpdate()
+                    ->first();
 
-        if (!$d) {
+                if (!$lamaran) {
+                    return ['not_found', null];
+                }
+
+                if ($lamaran->status !== Pendaftaran::STATUS_MENUNGGU) {
+                    return ['invalid_status', $lamaran];
+                }
+
+                $lamaran->update([
+                    'status'          => Pendaftaran::STATUS_DIBATALKAN,
+                    'dibatalkan_pada' => now(),
+                ]);
+
+                return ['ok', $lamaran];
+            });
+        } catch (\Throwable $e) {
+            return $this->respon(false, 'Gagal membatalkan lamaran: ' . $e->getMessage(), null, 500);
+        }
+
+        [$kondisi, $dataLamaran] = $d;
+
+        if ($kondisi === 'not_found') {
             return $this->respon(false, 'Lamaran tidak ditemukan.', null, 404);
         }
 
-        if ($d->status !== Pendaftaran::STATUS_MENUNGGU) {
+        if ($kondisi === 'invalid_status') {
             return $this->respon(false, 'Hanya lamaran berstatus menunggu yang bisa dibatalkan.', null, 409);
         }
 
-        $d->update([
-            'status'          => Pendaftaran::STATUS_DIBATALKAN,
-            'dibatalkan_pada' => now(),
-        ]);
-
         return $this->respon(true, 'Lamaran berhasil dibatalkan.', [
-            'id'     => $d->id,
-            'status' => $d->status,
+            'id'              => $dataLamaran->id,
+            'status'          => $dataLamaran->status,
+            'dibatalkan_pada' => optional($dataLamaran->dibatalkan_pada)->toDateTimeString(),
         ]);
     }
 }

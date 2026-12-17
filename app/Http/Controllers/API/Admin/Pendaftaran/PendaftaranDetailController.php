@@ -4,9 +4,11 @@ namespace App\Http\Controllers\API\Admin\Pendaftaran;
 
 use App\Http\Controllers\Controller;
 use App\Models\Pendaftaran;
+use App\Models\Penempatan;
 use App\Models\RiwayatStatusLamaran;
 use App\Models\VerifikasiDokumen;
 use App\Support\VerifikasiLamaran;
+use App\Support\PenerimaanFormatter;
 
 class PendaftaranDetailController extends Controller
 {
@@ -16,6 +18,7 @@ class PendaftaranDetailController extends Controller
         $p = Pendaftaran::with([
             'siswa',
             'lowongan.perusahaan',
+            'penerimaan',
         ])->find($id);
 
         if (!$p) {
@@ -25,6 +28,11 @@ class PendaftaranDetailController extends Controller
                 'data'    => null,
             ], 404);
         }
+
+        // Cari data penempatan secara manual berdasarkan siswa_id dan lowongan_id
+        $penempatan = Penempatan::where('siswa_id', $p->siswa_id)
+            ->where('lowongan_id', $p->lowongan_id)
+            ->first();
 
         $rows = VerifikasiDokumen::where('pendaftaran_id', $p->id)->get()->keyBy('jenis');
         $dokumen = [];
@@ -50,7 +58,7 @@ class PendaftaranDetailController extends Controller
             ->orderBy('id')
             ->get()
             ->map(fn ($r) => [
-                'status_lama' => $r->status_lama,
+                'status_lama' => $r->status_sebelumnya,
                 'status_baru' => $r->status_baru,
                 'catatan'     => $r->catatan,
                 'waktu'       => $r->created_at?->toDateTimeString(),
@@ -60,14 +68,16 @@ class PendaftaranDetailController extends Controller
             'status'  => true,
             'message' => 'Berhasil mengambil detail pendaftaran.',
             'data'    => [
-                'id'             => $p->id,
-                'status'         => $p->status,
-                'motivasi'       => $p->motivasi,
-                'tanggal_daftar' => $p->created_at?->format('Y-m-d H:i:s'),
-                'siswa'          => $p->siswa,
-                'lowongan'       => $p->lowongan,
-                'dokumen'        => $dokumen,
-                'riwayat'        => $riwayat,
+                'id'              => $p->id,
+                'status'          => $p->status,
+                'motivasi'        => $p->motivasi,
+                'tanggal_daftar'  => $p->created_at?->format('Y-m-d H:i:s'),
+                'siswa'           => $p->siswa,
+                'lowongan'        => $p->lowongan,
+                'data_penerimaan' => $p->penerimaan ? PenerimaanFormatter::bentuk($p->penerimaan, true) : null,
+                'penempatan'      => $penempatan,
+                'dokumen'         => $dokumen,
+                'riwayat'         => $riwayat,
             ],
         ]);
     }

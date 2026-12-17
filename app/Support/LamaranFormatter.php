@@ -57,7 +57,7 @@ class LamaranFormatter
             'email'         => $n('email'),
             'no_telepon'    => $n('no_telepon'),
             'alamat'        => $n('alamat'),
-            'foto'          => ProfilSiswa::fotoUrl($s),
+            'foto'          => ProfilSiswa::fotoUrlTerverifikasi($s),
             'akademik'      => self::akademik($s),
         ];
     }

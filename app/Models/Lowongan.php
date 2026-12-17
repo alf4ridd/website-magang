@@ -15,6 +15,8 @@ class Lowongan extends Model
     public const STATUS_BUKA  = 'buka';
     public const STATUS_TUTUP = 'tutup';
 
+    public const STATUS_LAMARAN_AKTIF = ['menunggu', 'diterima'];
+
     public const TIPE_KERJA = ['onsite', 'remote', 'hybrid'];
 
     // Label tampilan untuk peserta
@@ -43,15 +45,17 @@ class Lowongan extends Model
         'kuota',
         'tanggal_buka',
         'tanggal_tutup',
+        'wajib_surat_pengantar',
         'status',
     ];
 
     protected $casts = [
-        'perusahaan_id' => 'integer',
-        'durasi_bulan'  => 'integer',
-        'kuota'         => 'integer',
-        'tanggal_buka'  => 'date',
-        'tanggal_tutup' => 'date',
+        'perusahaan_id'         => 'integer',
+        'durasi_bulan'          => 'integer',
+        'kuota'                 => 'integer',
+        'tanggal_buka'          => 'date',
+        'tanggal_tutup'         => 'date',
+        'wajib_surat_pengantar' => 'boolean',
     ];
 
     /**
@@ -68,10 +72,19 @@ class Lowongan extends Model
     }
 
     /**
-     * Relasi ke Pendaftaran untuk menghitung kuota terisi berdasarkan status diterima
+     * Relasi ke Pendaftaran
      */
     public function pendaftarans(): HasMany
     {
         return $this->hasMany(Pendaftaran::class, 'lowongan_id');
+    }
+
+    /**
+     * Relasi khusus lamaran aktif (menunggu atau diterima)
+     */
+    public function pendaftaransAktif(): HasMany
+    {
+        return $this->hasMany(Pendaftaran::class, 'lowongan_id')
+            ->whereIn('status', self::STATUS_LAMARAN_AKTIF);
     }
 }

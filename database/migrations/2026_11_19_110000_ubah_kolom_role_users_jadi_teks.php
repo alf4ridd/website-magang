@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -8,18 +9,28 @@ return new class extends Migration
 {
     public function up(): void
     {
-        if (!Schema::hasColumn('users', 'role')) {
+        if (!Schema::hasTable('users') || !Schema::hasColumn('users', 'role')) {
             return;
         }
 
-        $kolom = DB::selectOne("SHOW COLUMNS FROM `users` WHERE Field = 'role'");
+        $driver = DB::getDriverName();
 
-        if ($kolom && str_starts_with(strtolower($kolom->Type), 'enum')) {
-            $null    = $kolom->Null === 'YES' ? 'NULL' : 'NOT NULL';
-            $default = $kolom->Default !== null ? " DEFAULT '" . addslashes($kolom->Default) . "'" : '';
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            $kolom = DB::selectOne("SHOW COLUMNS FROM `users` WHERE Field = 'role'");
 
-            DB::statement("ALTER TABLE `users` MODIFY `role` VARCHAR(20) {$null}{$default}");
+            if ($kolom && str_starts_with(strtolower((string) $kolom->Type), 'enum')) {
+                $null    = $kolom->Null === 'YES' ? 'NULL' : 'NOT NULL';
+                $default = $kolom->Default !== null ? " DEFAULT '" . addslashes((string) $kolom->Default) . "'" : '';
+
+                DB::statement("ALTER TABLE `users` MODIFY `role` VARCHAR(20) {$null}{$default}");
+            }
+
+            return;
         }
+
+        Schema::table('users', function (Blueprint $table) {
+            $table->string('role', 20)->change();
+        });
     }
 
     public function down(): void

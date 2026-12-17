@@ -25,7 +25,7 @@ class SiswaListController extends BaseSiswaController
             return $this->gagalValidasi($validator);
         }
 
-        $query = Siswa::query();
+        $query = Siswa::with('user');
 
         if ($request->filled('q')) {
             $kata = $request->q;

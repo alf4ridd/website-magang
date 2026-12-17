@@ -6,6 +6,7 @@ use App\Models\Lowongan;
 use App\Models\Pendaftaran;
 use App\Support\LamaranFormatter;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
@@ -89,12 +90,48 @@ class LamarKirimController extends BaseLamaranController
                 $data['cv_path'] = $salinan;
             }
 
-            $d = Pendaftaran::create($data);
+            $d = DB::transaction(function () use ($l, $siswa, $data) {
+                $lowonganTerkunci = Lowongan::where('id', $l->id)->lockForUpdate()->first();
+
+                if (!$lowonganTerkunci) {
+                    throw new \RuntimeException('LOWONGAN_TIDAK_DITEMUKAN');
+                }
+
+                if ($gagalUlang = $this->cekBisaDilamar($lowonganTerkunci, $siswa)) {
+                    throw new \RuntimeException('BLOK_LAMAR:' . $gagalUlang[1] . ':' . $gagalUlang[0]);
+                }
+
+                $punyaAktif = Pendaftaran::where('lowongan_id', $lowonganTerkunci->id)
+                    ->where('siswa_id', $siswa->id)
+                    ->whereIn('status', self::STATUS_LAMARAN_AKTIF)
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($punyaAktif) {
+                    throw new \RuntimeException('BLOK_LAMAR:409:Anda masih memiliki lamaran aktif pada lowongan ini.');
+                }
+
+                return Pendaftaran::create($data);
+            });
+        } catch (\RuntimeException $e) {
+            $disk->delete($tersimpan);
+
+            if ($e->getMessage() === 'LOWONGAN_TIDAK_DITEMUKAN') {
+                return $this->respon(false, 'Lowongan tidak ditemukan.', null, 404);
+            }
+
+            if (str_starts_with($e->getMessage(), 'BLOK_LAMAR:')) {
+                [, $kode, $pesan] = explode(':', $e->getMessage(), 3);
+                return $this->respon(false, $pesan, null, (int) $kode);
+            }
+
+            report($e);
+            return $this->respon(false, 'Gagal menyimpan lamaran. Coba lagi.', null, 500);
         } catch (\Throwable $e) {
             $disk->delete($tersimpan);
-            
-            // Mengembalikan pesan error asli sementara agar mudah dibaca jika masih ada kendala database
-            return $this->respon(false, 'Gagal menyimpan lamaran: ' . $e->getMessage(), null, 500);
+            report($e);
+
+            return $this->respon(false, 'Gagal menyimpan lamaran. Coba lagi.', null, 500);
         }
 
         return $this->respon(true, 'Lamaran berhasil dikirim.', [

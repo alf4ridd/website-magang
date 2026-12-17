@@ -21,7 +21,7 @@ class DokumenSiswa extends Model
         'path',
         'mime',
         'ukuran',
-    ];
+    ];   
 
     protected $casts = [
         'siswa_id' => 'integer',

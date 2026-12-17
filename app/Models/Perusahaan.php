@@ -13,21 +13,44 @@ class Perusahaan extends Model
     public const STATUS_DITOLAK  = 'ditolak';
     public const STATUS_NONAKTIF = 'nonaktif';
 
+    public const STATUS = [
+        self::STATUS_PENDING,
+        self::STATUS_AKTIF,
+        self::STATUS_DITOLAK,
+        self::STATUS_NONAKTIF,
+    ];
+
     protected $table = 'perusahaans';
 
     protected $fillable = [
-        'user_id', 'nama', 'bidang', 'alamat', 'no_telepon', 'website',
-        'deskripsi', 'logo', 'status', 'alasan_penolakan',
-        'diverifikasi_pada', 'diverifikasi_oleh',
+        'user_id',
+        'nama',
+        'bidang',
+        'alamat',
+        'no_telepon',
+        'website',
+        'deskripsi',
+        'logo',
+        'status',
+        'alasan_penolakan',
+        'diverifikasi_pada',
+        'diverifikasi_oleh',
     ];
 
     protected $casts = [
+        'user_id'           => 'integer',
+        'diverifikasi_oleh' => 'integer',
         'diverifikasi_pada' => 'datetime',
     ];
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function diverifikasiOleh(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'diverifikasi_oleh');
     }
 
     public function lowongans(): HasMany

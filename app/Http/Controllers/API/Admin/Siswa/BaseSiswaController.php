@@ -5,15 +5,30 @@ namespace App\Http\Controllers\API\Admin\Siswa;
 use App\Http\Controllers\Controller;
 use App\Models\Siswa;
 use App\Models\User;
+use App\Support\ProfilSiswa;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 abstract class BaseSiswaController extends Controller
 {
     protected const REGEX_TELEPON = '/^(\+62|62|0)8[1-9][0-9]{7,11}$/';
+
+    protected const FIELD_TERLARANG_ADMIN = [
+        'nama_lengkap',
+        'email',
+        'username',
+        'jenis_kelamin',
+        'tempat_lahir',
+        'tanggal_lahir',
+        'no_telepon',
+        'alamat',
+        'kelas',
+        'current_password',
+    ];
 
     protected function hasilDaftar($query, Request $request, string $pesan)
     {
@@ -38,6 +53,20 @@ abstract class BaseSiswaController extends Controller
 
     protected function format(Siswa $s): array
     {
+        $kolomFoto = ProfilSiswa::kolomFoto();
+        $rawFoto   = $s->getAttribute($kolomFoto);
+        $fotoPath  = is_string($rawFoto) && trim($rawFoto) !== '' ? trim($rawFoto) : null;
+
+        $adaFile = false;
+        if ($fotoPath) {
+            if (str_starts_with($fotoPath, 'http://') || str_starts_with($fotoPath, 'https://')) {
+                $adaFile = true;
+            } else {
+                $pathDisk = preg_replace('#^(public/|storage/)#', '', ltrim($fotoPath, '/'));
+                $adaFile  = $pathDisk !== '' && Storage::disk('public')->exists($pathDisk);
+            }
+        }
+
         return [
             'id'            => $s->id,
             'user_id'       => $s->user_id,
@@ -50,8 +79,8 @@ abstract class BaseSiswaController extends Controller
             'jurusan'       => $s->jurusan,
             'no_telepon'    => $s->no_telepon,
             'alamat'        => $s->alamat,
-            'foto'          => $s->foto,
-            'foto_url'      => $s->foto ? url('storage/' . $s->foto) : null,
+            'foto'          => $fotoPath,
+            'foto_url'      => $adaFile ? ProfilSiswa::fotoUrl($s) : null,
             'akun'          => $s->user ? [
                 'email'    => $s->user->email,
                 'username' => $s->user->username,
@@ -79,7 +108,12 @@ abstract class BaseSiswaController extends Controller
 
     protected function pesan(): array
     {
-        return [
+        $pesanTerlarang = [];
+        foreach (self::FIELD_TERLARANG_ADMIN as $field) {
+            $pesanTerlarang[$field . '.prohibited'] = "Field {$field} tidak boleh diubah oleh admin.";
+        }
+
+        return array_merge([
             'q.required'                     => 'Kata kunci pencarian wajib diisi.',
             'email.unique'                   => 'Email sudah terdaftar.',
             'username.unique'                => 'Username sudah dipakai.',
@@ -95,7 +129,7 @@ abstract class BaseSiswaController extends Controller
             'foto.image'                     => 'File foto harus berupa gambar.',
             'foto.mimes'                     => 'Foto harus berformat jpg, jpeg, atau png.',
             'foto.max'                       => 'Ukuran foto maksimal 2 MB.',
-        ];
+        ], $pesanTerlarang);
     }
 
     protected function gagalValidasi($validator)
@@ -118,35 +152,42 @@ abstract class BaseSiswaController extends Controller
 
     // ---------- update data (dipakai admin dan siswa) ----------
 
-    protected function aturanUpdate(Siswa $siswa, bool $admin): array
+    protected function aturanAdmin(Siswa $siswa): array
     {
-        $user = $siswa->user;
-
-        // Field yang boleh diubah admin DAN siswa
         $aturan = [
-            'nama_lengkap'  => 'sometimes|required|string|max:255',
-            'email'         => ['sometimes', 'required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
-            'username'      => ['sometimes', 'required', 'string', 'max:50', Rule::unique('users', 'username')->ignore($user->id)],
-            'password'      => 'nullable|string|min:8|confirmed',
-            'jenis_kelamin' => ['sometimes', 'required', Rule::in(['Laki-laki', 'Perempuan'])],
-            'tempat_lahir'  => 'nullable|string|max:100',
-            'tanggal_lahir' => 'nullable|date',
-            'no_telepon'    => ['nullable', 'regex:' . self::REGEX_TELEPON, Rule::unique('users', 'no_telepon')->ignore($user->id)],
-            'alamat'        => 'nullable|string',
+            'nis'      => ['sometimes', 'required', 'string', 'max:30', Rule::unique('siswas', 'nis')->ignore($siswa->id)],
+            'jurusan'  => 'sometimes|required|string|max:100',
+            'status'   => ['sometimes', 'required', Rule::in([User::STATUS_AKTIF, User::STATUS_NONAKTIF])],
+            'password' => 'nullable|string|min:8|confirmed',
         ];
 
-        if ($admin) {
-            // Hanya admin
-            $aturan['status']  = ['sometimes', 'required', Rule::in([User::STATUS_AKTIF, User::STATUS_NONAKTIF])];
-            $aturan['nis']     = ['sometimes', 'required', 'string', 'max:30', Rule::unique('siswas', 'nis')->ignore($siswa->id)];
-            $aturan['kelas']   = 'sometimes|required|string|max:50';
-            $aturan['jurusan'] = 'sometimes|required|string|max:100';
-        } else {
-            // Siswa wajib menyertakan password lama jika ingin ganti password
-            $aturan['current_password'] = 'required_with:password|string';
+        foreach (self::FIELD_TERLARANG_ADMIN as $field) {
+            $aturan[$field] = 'prohibited';
         }
 
         return $aturan;
+    }
+
+    protected function aturanUpdate(Siswa $siswa, bool $admin): array
+    {
+        if ($admin) {
+            return $this->aturanAdmin($siswa);
+        }
+
+        $user = $siswa->user;
+
+        return [
+            'nama_lengkap'     => 'sometimes|required|string|max:255',
+            'email'            => ['sometimes', 'required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
+            'username'         => ['sometimes', 'required', 'string', 'max:50', Rule::unique('users', 'username')->ignore($user->id)],
+            'password'         => 'nullable|string|min:8|confirmed',
+            'current_password' => 'required_with:password|string',
+            'jenis_kelamin'    => ['sometimes', 'required', Rule::in(['Laki-laki', 'Perempuan'])],
+            'tempat_lahir'     => 'nullable|string|max:100',
+            'tanggal_lahir'    => 'nullable|date',
+            'no_telepon'       => ['nullable', 'regex:' . self::REGEX_TELEPON, Rule::unique('users', 'no_telepon')->ignore($user->id)],
+            'alamat'           => 'nullable|string',
+        ];
     }
 
     protected function prosesUpdate(Request $request, Siswa $siswa, bool $admin)
@@ -169,13 +210,32 @@ abstract class BaseSiswaController extends Controller
             ], 422);
         }
 
-        // Daftar field yang boleh disentuh sesuai role
-        $fieldSiswa = ['nama_lengkap', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'no_telepon', 'alamat'];
-        if ($admin) {
-            $fieldSiswa = array_merge($fieldSiswa, ['nis', 'kelas', 'jurusan']);
-        }
+        DB::transaction(function () use ($request, $siswa, $user, $admin) {
+            if ($admin) {
+                $dataUser = [];
+                if ($request->has('status')) {
+                    $dataUser['status'] = $request->status;
+                }
+                if ($request->filled('password')) {
+                    $dataUser['password'] = Hash::make($request->password);
+                }
 
-        DB::transaction(function () use ($request, $siswa, $user, $admin, $fieldSiswa) {
+                if ($dataUser) {
+                    $user->update($dataUser);
+                }
+
+                if ($request->filled('password') || $request->status === User::STATUS_NONAKTIF) {
+                    $user->tokens()->delete();
+                }
+
+                $dataSiswa = $request->only(['nis', 'jurusan']);
+                if ($dataSiswa) {
+                    $siswa->update($dataSiswa);
+                }
+
+                return;
+            }
+
             $dataUser = [];
             if ($request->has('nama_lengkap')) {
                 $dataUser['name'] = $request->nama_lengkap;
@@ -185,9 +245,6 @@ abstract class BaseSiswaController extends Controller
                     $dataUser[$f] = $request->input($f);
                 }
             }
-            if ($admin && $request->has('status')) {
-                $dataUser['status'] = $request->status;
-            }
             if ($request->filled('password')) {
                 $dataUser['password'] = Hash::make($request->password);
             }
@@ -196,12 +253,7 @@ abstract class BaseSiswaController extends Controller
                 $user->update($dataUser);
             }
 
-            // Cabut token
-            if ($admin) {
-                if ($request->filled('password') || $request->status === User::STATUS_NONAKTIF) {
-                    $user->tokens()->delete();
-                }
-            } elseif ($request->filled('password')) {
+            if ($request->filled('password')) {
                 // Siswa: perangkat lain keluar, sesi sekarang tetap aktif
                 $tokenSekarang = $request->user()->currentAccessToken();
                 $user->tokens()
@@ -209,6 +261,7 @@ abstract class BaseSiswaController extends Controller
                     ->delete();
             }
 
+            $fieldSiswa = ['nama_lengkap', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'no_telepon', 'alamat'];
             $dataSiswa = $request->only($fieldSiswa);
             if ($dataSiswa) {
                 $siswa->update($dataSiswa);

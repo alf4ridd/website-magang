@@ -2,65 +2,65 @@
 
 namespace App\Http\Controllers\API\Peserta\Lamaran;
 
+use App\Http\Controllers\Controller;
 use App\Models\Pendaftaran;
-use App\Models\RiwayatStatusLamaran;
-use App\Support\RiwayatLamaran;
+use App\Support\PenerimaanFormatter;
 use Illuminate\Http\Request;
 
-class TimelineLamaranController extends BaseLamaranController
+class TimelineLamaranController extends Controller
 {
-    // GET /api/peserta/lamaran/{id}/timeline
     public function __invoke(Request $request, $id)
     {
-        $siswa = $this->siswaLogin($request);
+        $siswa = $request->user()->siswa;
 
         if (!$siswa) {
-            return $this->respon(false, 'Lengkapi profil siswa terlebih dahulu.', null, 422);
+            return response()->json([
+                'status'  => false,
+                'message' => 'Data peserta tidak ditemukan.',
+            ], 403);
         }
 
-        $d = Pendaftaran::where('id', $id)->where('siswa_id', $siswa->id)->first();
+        $d = Pendaftaran::with([
+                'penerimaan',
+                'riwayatStatus' => fn ($q) => $q->orderBy('created_at')->orderBy('id')
+            ])
+            ->where('id', $id)
+            ->where('siswa_id', $siswa->id)
+            ->first();
 
         if (!$d) {
-            return $this->respon(false, 'Lamaran tidak ditemukan.', null, 404);
+            return response()->json([
+                'status'  => false,
+                'message' => 'Lamaran tidak ditemukan.',
+            ], 404);
         }
 
-        $userId = $request->user()->id;
+        $currentUserId = $request->user()->id;
 
-        $rows = RiwayatStatusLamaran::where('pendaftaran_id', $d->id)
-            ->orderBy('created_at')
-            ->orderBy('id')
-            ->get();
+        return response()->json([
+            'status'  => true,
+            'message' => 'Berhasil mengambil timeline lamaran.',
+            'data'    => [
+                'id'              => $d->id,
+                'status_lamaran'  => $d->status,
+                'data_penerimaan' => $d->status === Pendaftaran::STATUS_DITERIMA
+                    ? PenerimaanFormatter::bentuk($d->penerimaan, false)
+                    : null,
+                'riwayat'         => $d->riwayatStatus->map(function ($r) use ($currentUserId) {
+                    $oleh = 'Sistem';
+                    if ($r->diubah_oleh !== null) {
+                        $oleh = ((int) $r->diubah_oleh === (int) $currentUserId) ? 'Anda' : 'Perusahaan';
+                    }
 
-        $timeline = $rows->map(function ($r) use ($userId) {
-            return [
-                'status'            => $r->status_baru,
-                'status_label'      => RiwayatLamaran::label($r->status_baru),
-                'status_sebelumnya' => $r->status_sebelumnya,
-                'catatan'           => $r->catatan,
-                'oleh'              => $r->diubah_oleh === null
-                    ? 'Sistem'
-                    : ((int) $r->diubah_oleh === (int) $userId ? 'Anda' : 'Perusahaan'),
-                'waktu'             => optional($r->created_at)->toDateTimeString(),
-            ];
-        })->values();
-
-        // Lamaran lama (dibuat sebelum fitur riwayat ada) belum punya catatan: tampilkan titik awal.
-        if ($timeline->isEmpty()) {
-            $timeline = collect([[
-                'status'            => Pendaftaran::STATUS_MENUNGGU,
-                'status_label'      => RiwayatLamaran::label(Pendaftaran::STATUS_MENUNGGU),
-                'status_sebelumnya' => null,
-                'catatan'           => null,
-                'oleh'              => 'Anda',
-                'waktu'             => optional($d->created_at)->toDateTimeString(),
-            ]]);
-        }
-
-        return $this->respon(true, 'Berhasil mengambil timeline lamaran.', [
-            'lamaran_id'      => $d->id,
-            'status_saat_ini' => $d->status,
-            'status_label'    => RiwayatLamaran::label($d->status),
-            'timeline'        => $timeline,
+                    return [
+                        'status_lama' => $r->status_sebelumnya ?? $r->status_lama,
+                        'status_baru' => $r->status_baru,
+                        'catatan'     => $r->catatan,
+                        'oleh'        => $oleh,
+                        'waktu'       => optional($r->created_at)->toDateTimeString(),
+                    ];
+                })->values(),
+            ],
         ]);
     }
 }
