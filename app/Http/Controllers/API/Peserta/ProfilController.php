@@ -12,12 +12,17 @@ class ProfilController extends BaseProfilController
     // GET /api/peserta/profil
     public function show(Request $request)
     {
+        $user  = $request->user();
         $siswa = $this->siswaLogin($request) ?? new Siswa();
 
-        return $this->respon(true, 'Berhasil mengambil profil siswa.', ProfilSiswa::format($siswa, $request->user()));
+        return $this->respon(
+            true,
+            'Berhasil mengambil profil siswa.',
+            ProfilSiswa::format($siswa, $user)
+        );
     }
 
-    // POST /api/peserta/profil  (melengkapi profil + foto opsional; kalau sudah ada, otomatis diperbarui)
+    // POST /api/peserta/profil (melengkapi profil + foto opsional; kalau sudah ada, otomatis diperbarui)
     public function simpan(Request $request)
     {
         $user = $request->user();
@@ -31,7 +36,12 @@ class ProfilController extends BaseProfilController
         $adaFoto = $request->file('foto') !== null;
 
         $input['nama_lengkap'] = $input['nama_lengkap'] ?? $user->name;
-        $input['no_telepon']   = $input['no_telepon'] ?? ProfilSiswa::normalisasiTelepon((string) $user->no_telepon);
+
+        $teleponSumber = array_key_exists('no_telepon', $input)
+            ? $input['no_telepon']
+            : $user->no_telepon;
+
+        $input['no_telepon'] = ProfilSiswa::normalisasiTelepon($teleponSumber);
 
         if ($adaFoto) {
             $vf = $this->validatorFoto($request, true);
@@ -48,7 +58,13 @@ class ProfilController extends BaseProfilController
         }
 
         try {
-            $siswa = $this->simpanData(null, $user, $v->validated());
+            $validated = $v->validated();
+            $siswa     = $this->simpanData(null, $user, $validated);
+
+            // Pastikan kolom no_telepon pada tabel siswas terisi konsisten
+            if (array_key_exists('no_telepon', $validated)) {
+                $siswa->forceFill(['no_telepon' => $validated['no_telepon']])->save();
+            }
 
             if ($adaFoto) {
                 $this->simpanFoto($siswa, $request->file('foto'));
@@ -57,6 +73,11 @@ class ProfilController extends BaseProfilController
             return $this->gagalSimpan($e);
         }
 
-        return $this->respon(true, 'Profil berhasil disimpan.', ProfilSiswa::format($siswa->fresh(), $user->fresh()), 201);
+        return $this->respon(
+            true,
+            'Profil berhasil disimpan.',
+            ProfilSiswa::format($siswa->fresh('user'), $user->fresh()),
+            201
+        );
     }
 }

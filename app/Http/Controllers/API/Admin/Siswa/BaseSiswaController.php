@@ -51,6 +51,40 @@ abstract class BaseSiswaController extends Controller
         ]);
     }
 
+    protected function normalisasiTelepon(?string $telepon): ?string
+    {
+        if (!is_string($telepon)) {
+            return null;
+        }
+
+        $trimmed = trim($telepon);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (method_exists(ProfilSiswa::class, 'normalisasiTelepon')) {
+            $hasil = ProfilSiswa::normalisasiTelepon($trimmed);
+            return is_string($hasil) && trim($hasil) !== '' ? trim($hasil) : $trimmed;
+        }
+
+        return $trimmed;
+    }
+
+    protected function resolveTeleponSiswa(Siswa $s): ?string
+    {
+        $teleponSiswa = is_string($s->no_telepon) ? trim($s->no_telepon) : null;
+        if ($teleponSiswa !== null && $teleponSiswa !== '') {
+            return $teleponSiswa;
+        }
+
+        $teleponUser = is_string($s->user?->no_telepon) ? trim($s->user->no_telepon) : null;
+        if ($teleponUser !== null && $teleponUser !== '') {
+            return $teleponUser;
+        }
+
+        return null;
+    }
+
     protected function format(Siswa $s): array
     {
         $kolomFoto = ProfilSiswa::kolomFoto();
@@ -67,6 +101,8 @@ abstract class BaseSiswaController extends Controller
             }
         }
 
+        $noTelepon = $this->resolveTeleponSiswa($s);
+
         return [
             'id'            => $s->id,
             'user_id'       => $s->user_id,
@@ -77,14 +113,15 @@ abstract class BaseSiswaController extends Controller
             'tanggal_lahir' => $s->tanggal_lahir?->format('Y-m-d'),
             'kelas'         => $s->kelas,
             'jurusan'       => $s->jurusan,
-            'no_telepon'    => $s->no_telepon,
+            'no_telepon'    => $noTelepon,
             'alamat'        => $s->alamat,
             'foto'          => $fotoPath,
             'foto_url'      => $adaFile ? ProfilSiswa::fotoUrl($s) : null,
             'akun'          => $s->user ? [
-                'email'    => $s->user->email,
-                'username' => $s->user->username,
-                'status'   => $s->user->status,
+                'email'      => $s->user->email,
+                'username'   => $s->user->username,
+                'no_telepon' => $s->user->no_telepon ?? $noTelepon,
+                'status'     => $s->user->status,
             ] : null,
             'tempat_magang' => $this->formatTempatMagang($s),
         ];
@@ -178,14 +215,19 @@ abstract class BaseSiswaController extends Controller
 
         return [
             'nama_lengkap'     => 'sometimes|required|string|max:255',
-            'email'            => ['sometimes', 'required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
-            'username'         => ['sometimes', 'required', 'string', 'max:50', Rule::unique('users', 'username')->ignore($user->id)],
+            'email'            => ['sometimes', 'required', 'email', Rule::unique('users', 'email')->ignore($user?->id)],
+            'username'         => ['sometimes', 'required', 'string', 'max:50', Rule::unique('users', 'username')->ignore($user?->id)],
             'password'         => 'nullable|string|min:8|confirmed',
             'current_password' => 'required_with:password|string',
             'jenis_kelamin'    => ['sometimes', 'required', Rule::in(['Laki-laki', 'Perempuan'])],
             'tempat_lahir'     => 'nullable|string|max:100',
             'tanggal_lahir'    => 'nullable|date',
-            'no_telepon'       => ['nullable', 'regex:' . self::REGEX_TELEPON, Rule::unique('users', 'no_telepon')->ignore($user->id)],
+            'no_telepon'       => [
+                'nullable',
+                'regex:' . self::REGEX_TELEPON,
+                Rule::unique('users', 'no_telepon')->ignore($user?->id),
+                Rule::unique('siswas', 'no_telepon')->ignore($siswa->id),
+            ],
             'alamat'           => 'nullable|string',
         ];
     }
@@ -194,7 +236,12 @@ abstract class BaseSiswaController extends Controller
     {
         $user = $siswa->user;
 
-        $validator = Validator::make($request->all(), $this->aturanUpdate($siswa, $admin), $this->pesan());
+        $payload = $request->all();
+        if (array_key_exists('no_telepon', $payload)) {
+            $payload['no_telepon'] = $this->normalisasiTelepon($payload['no_telepon']);
+        }
+
+        $validator = Validator::make($payload, $this->aturanUpdate($siswa, $admin), $this->pesan());
 
         if ($validator->fails()) {
             return $this->gagalValidasi($validator);
@@ -202,7 +249,7 @@ abstract class BaseSiswaController extends Controller
 
         // Siswa: cek password lama
         if (!$admin && $request->filled('password')
-            && !Hash::check($request->current_password, $user->password)) {
+            && $user && !Hash::check($request->current_password, $user->password)) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Proses validasi gagal.',
@@ -210,7 +257,7 @@ abstract class BaseSiswaController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($request, $siswa, $user, $admin) {
+        DB::transaction(function () use ($request, $payload, $siswa, $user, $admin) {
             if ($admin) {
                 $dataUser = [];
                 if ($request->has('status')) {
@@ -220,11 +267,11 @@ abstract class BaseSiswaController extends Controller
                     $dataUser['password'] = Hash::make($request->password);
                 }
 
-                if ($dataUser) {
+                if ($dataUser && $user) {
                     $user->update($dataUser);
                 }
 
-                if ($request->filled('password') || $request->status === User::STATUS_NONAKTIF) {
+                if (($request->filled('password') || $request->status === User::STATUS_NONAKTIF) && $user) {
                     $user->tokens()->delete();
                 }
 
@@ -240,29 +287,35 @@ abstract class BaseSiswaController extends Controller
             if ($request->has('nama_lengkap')) {
                 $dataUser['name'] = $request->nama_lengkap;
             }
-            foreach (['email', 'username', 'no_telepon'] as $f) {
+            foreach (['email', 'username'] as $f) {
                 if ($request->has($f)) {
                     $dataUser[$f] = $request->input($f);
                 }
+            }
+            if (array_key_exists('no_telepon', $payload)) {
+                $dataUser['no_telepon'] = $payload['no_telepon'];
             }
             if ($request->filled('password')) {
                 $dataUser['password'] = Hash::make($request->password);
             }
 
-            if ($dataUser) {
+            if ($dataUser && $user) {
                 $user->update($dataUser);
             }
 
-            if ($request->filled('password')) {
+            if ($request->filled('password') && $user) {
                 // Siswa: perangkat lain keluar, sesi sekarang tetap aktif
-                $tokenSekarang = $request->user()->currentAccessToken();
+                $tokenSekarang = $request->user()?->currentAccessToken();
                 $user->tokens()
                     ->when($tokenSekarang, fn ($q) => $q->where('id', '!=', $tokenSekarang->id))
                     ->delete();
             }
 
-            $fieldSiswa = ['nama_lengkap', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'no_telepon', 'alamat'];
+            $fieldSiswa = ['nama_lengkap', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'alamat'];
             $dataSiswa = $request->only($fieldSiswa);
+            if (array_key_exists('no_telepon', $payload)) {
+                $dataSiswa['no_telepon'] = $payload['no_telepon'];
+            }
             if ($dataSiswa) {
                 $siswa->update($dataSiswa);
             }

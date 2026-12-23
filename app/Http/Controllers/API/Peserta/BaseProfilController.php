@@ -22,10 +22,10 @@ abstract class BaseProfilController extends Controller
         'no_telepon', 'alamat', 'asal_sekolah', 'npsn', 'jurusan', 'kelas', 'tahun_ajaran',
     ];
 
-    // Field yang disimpan di tabel siswa (no_telepon disimpan di tabel users).
+    // Field yang disimpan di tabel siswas (no_telepon juga disinkronkan ke tabel users).
     protected const KOLOM_SISWA = [
         'nama_lengkap', 'nis', 'nisn', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir',
-        'alamat', 'asal_sekolah', 'npsn', 'jurusan', 'kelas', 'tahun_ajaran',
+        'no_telepon', 'alamat', 'asal_sekolah', 'npsn', 'jurusan', 'kelas', 'tahun_ajaran',
     ];
 
     protected function respon(bool $status, string $message, $data = null, int $code = 200)
@@ -46,8 +46,10 @@ abstract class BaseProfilController extends Controller
             }
         }
 
-        if (isset($input['no_telepon']) && is_string($input['no_telepon'])) {
-            $input['no_telepon'] = ProfilSiswa::normalisasiTelepon($input['no_telepon']);
+        if (array_key_exists('no_telepon', $input) && is_string($input['no_telepon'])) {
+            $input['no_telepon'] = $input['no_telepon'] === ''
+                ? null
+                : ProfilSiswa::normalisasiTelepon($input['no_telepon']);
         }
 
         if (isset($input['kelas']) && is_string($input['kelas'])) {
@@ -73,7 +75,11 @@ abstract class BaseProfilController extends Controller
             'jenis_kelamin' => array_merge($w, [Rule::in(ProfilSiswa::JENIS_KELAMIN)]),
             'tempat_lahir'  => array_merge($w, ['string', 'max:100']),
             'tanggal_lahir' => array_merge($w, ['date', 'before:today']),
-            'no_telepon'    => array_merge($w, ['regex:/^08[1-9][0-9]{7,11}$/', Rule::unique('users', 'no_telepon')->ignore($user->id)]),
+            'no_telepon'    => array_merge($w, [
+                'regex:/^08[1-9][0-9]{7,11}$/',
+                Rule::unique('users', 'no_telepon')->ignore($user->id),
+                Rule::unique($tabel, 'no_telepon')->ignore($siswa?->id),
+            ]),
             'alamat'        => array_merge($w, ['string', 'max:500']),
             'asal_sekolah'  => array_merge($w, ['string', 'max:150']),
             'npsn'          => ['nullable', 'digits:8'],
@@ -186,12 +192,20 @@ abstract class BaseProfilController extends Controller
     {
         return DB::transaction(function () use ($siswa, $user, $valid) {
             $siswa = $siswa ?? (new Siswa())->forceFill(['user_id' => $user->id]);
-            $siswa->forceFill(Arr::only($valid, self::KOLOM_SISWA))->save();
+            $dataSiswa = Arr::only($valid, self::KOLOM_SISWA);
+
+            if (array_key_exists('no_telepon', $dataSiswa) && is_string($dataSiswa['no_telepon'])) {
+                $dataSiswa['no_telepon'] = trim($dataSiswa['no_telepon']) !== ''
+                    ? ProfilSiswa::normalisasiTelepon($dataSiswa['no_telepon'])
+                    : null;
+            }
+
+            $siswa->forceFill($dataSiswa)->save();
 
             $akun = [];
 
-            if (!empty($valid['no_telepon'])) {
-                $akun['no_telepon'] = $valid['no_telepon'];
+            if (!empty($dataSiswa['no_telepon'])) {
+                $akun['no_telepon'] = $dataSiswa['no_telepon'];
             }
 
             if (!empty($valid['nama_lengkap'])) {
@@ -211,7 +225,7 @@ abstract class BaseProfilController extends Controller
         report($e);
 
         if ((string) $e->getCode() === '23000') {
-            return $this->respon(false, 'NIS atau NISN sudah terdaftar.', null, 422);
+            return $this->respon(false, 'NIS, NISN, atau nomor telepon sudah terdaftar.', null, 422);
         }
 
         return $this->respon(false, 'Gagal menyimpan profil. Coba lagi.', null, 500);

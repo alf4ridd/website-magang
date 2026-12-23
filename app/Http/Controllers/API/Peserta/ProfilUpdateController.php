@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Validator;
 
 class ProfilUpdateController extends BaseProfilController
 {
-    // PUT /api/peserta/profil  (data pribadi, akademik, foto, email, dan password opsional)
+    // PUT /api/peserta/profil (data pribadi, akademik, foto, email, dan password opsional)
     public function __invoke(Request $request)
     {
         $user  = $request->user();
@@ -23,6 +23,10 @@ class ProfilUpdateController extends BaseProfilController
 
         $input   = $this->bersihkan($request->only(self::FIELD));
         $adaFoto = $request->file('foto') !== null;
+
+        if (array_key_exists('no_telepon', $input)) {
+            $input['no_telepon'] = ProfilSiswa::normalisasiTelepon($input['no_telepon']);
+        }
 
         // Cek apakah ada perubahan data profil, foto, email, atau password
         $gantiEmail    = $request->filled('email') && $request->email !== $user->email;
@@ -49,14 +53,14 @@ class ProfilUpdateController extends BaseProfilController
 
         // Validasi tambahan jika ingin mengganti email atau password
         $validatorKredensial = Validator::make($request->all(), [
-            'email'                 => 'nullable|string|email|max:255|unique:users,email,' . $user->id,
-            'password_lama'         => 'required_with:password|string',
-            'password'              => 'nullable|string|min:8|confirmed',
+            'email'         => 'nullable|string|email|max:255|unique:users,email,' . $user->id,
+            'password_lama' => 'required_with:password|string',
+            'password'      => 'nullable|string|min:8|confirmed',
         ], [
-            'email.unique'          => 'Email sudah digunakan oleh akun lain.',
+            'email.unique'                => 'Email sudah digunakan oleh akun lain.',
             'password_lama.required_with' => 'Password lama wajib diisi untuk mengubah password.',
-            'password.min'          => 'Password baru minimal 8 karakter.',
-            'password.confirmed'    => 'Konfirmasi password baru tidak sama.',
+            'password.min'                => 'Password baru minimal 8 karakter.',
+            'password.confirmed'          => 'Konfirmasi password baru tidak sama.',
         ]);
 
         if ($validatorKredensial->fails()) {
@@ -64,16 +68,23 @@ class ProfilUpdateController extends BaseProfilController
         }
 
         // Verifikasi password lama jika ingin mengganti password
-        if ($gantiPassword) {
-            if (!Hash::check($request->password_lama, $user->password)) {
-                return $this->respon(false, 'Password lama yang Anda masukkan salah.', null, 422);
-            }
+        if ($gantiPassword && !Hash::check($request->password_lama, $user->password)) {
+            return $this->respon(false, 'Password lama yang Anda masukkan salah.', null, 422);
         }
 
         try {
-            DB::transaction(function () use ($request, $user, $siswa, $v, $adaFoto, $gantiEmail, $gantiPassword) {
+            $updatedSiswa = null;
+
+            DB::transaction(function () use ($request, $user, $siswa, $v, $adaFoto, $gantiEmail, $gantiPassword, &$updatedSiswa) {
+                $validated = $v->validated();
+
                 // Simpan data profil siswa
-                $updatedSiswa = $this->simpanData($siswa, $user, $v->validated());
+                $updatedSiswa = $this->simpanData($siswa, $user, $validated);
+
+                // Pastikan no_telepon tersimpan ke tabel siswas
+                if (array_key_exists('no_telepon', $validated)) {
+                    $updatedSiswa->forceFill(['no_telepon' => $validated['no_telepon']])->save();
+                }
 
                 // Update email jika diisi
                 if ($gantiEmail) {
@@ -83,7 +94,7 @@ class ProfilUpdateController extends BaseProfilController
                 // Update password jika diisi
                 if ($gantiPassword) {
                     $user->password = Hash::make($request->password);
-                    
+
                     // Cabut token lain untuk keamanan
                     $tokenSaatIni = $user->currentAccessToken();
                     $user->tokens()
@@ -103,6 +114,12 @@ class ProfilUpdateController extends BaseProfilController
             return $this->gagalSimpan($e);
         }
 
-        return $this->respon(true, 'Profil berhasil diperbarui.', ProfilSiswa::format($siswa->fresh(), $user->fresh()));
+        $freshSiswa = ($updatedSiswa ?? $siswa)->fresh('user');
+
+        return $this->respon(
+            true,
+            'Profil berhasil diperbarui.',
+            ProfilSiswa::format($freshSiswa, $user->fresh())
+        );
     }
 }

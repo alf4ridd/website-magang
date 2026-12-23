@@ -13,7 +13,7 @@ class PendaftaranListController extends Controller
     public function __invoke(Request $request)
     {
         $query = Pendaftaran::with([
-            'siswa',
+          'siswa',
             'siswa.user',
             'lowongan:id,perusahaan_id,judul,bidang,lokasi',
             'lowongan.perusahaan:id,nama,logo',
@@ -47,7 +47,7 @@ class PendaftaranListController extends Controller
             });
         }
 
-        $perPage = min(max((int) $request->input('per_page', 15), 1), 50);$hasil   = $query->paginate($perPage);
+        $perPage = min(max((int) $request->input('per_page', 15), 1), 50);$hasil   = $query->paginate($perPage);  
 
         $data = collect($hasil->items())->map(function (Pendaftaran$p) {
             return [

@@ -15,10 +15,22 @@ class SiswaDetailController extends BaseSiswaController
             return $this->tidakDitemukan();
         }
 
+        $data = $this->format($siswa);
+
+        // Pastikan no_telepon sumber siswa selalu dikembalikan (fallback ke user jika kosong)
+        $teleponSiswa = $siswa->no_telepon;
+        $teleponUser  = $siswa->user?->no_telepon;
+
+        if (is_array($data)) {
+            $data['no_telepon'] = ($teleponSiswa !== null && trim((string) $teleponSiswa) !== '')
+                ? $teleponSiswa
+                : ($teleponUser !== null && trim((string) $teleponUser) !== '' ? $teleponUser : null);
+        }
+
         return response()->json([
             'status'  => true,
             'message' => 'Berhasil mengambil detail siswa.',
-            'data'    => $this->format($siswa),
+            'data'    => $data,
         ]);
     }
 }
