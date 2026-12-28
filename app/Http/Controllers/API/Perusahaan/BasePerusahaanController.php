@@ -36,7 +36,9 @@ abstract class BasePerusahaanController extends Controller
     protected function hitunganTerisi(): array
     {
         return [
-            'pendaftarans as terisi' => fn ($q) => $q->where('status', 'diterima'),
+            'pendaftarans as terisi' => fn ($q) => $q
+                ->where('status', 'diterima')
+                ->whereHas('siswa'),
         ];
     }
 
