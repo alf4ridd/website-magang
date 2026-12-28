@@ -4,7 +4,10 @@ namespace App\Http\Controllers\API\Peserta\Lamaran;
 
 use App\Http\Controllers\Controller;
 use App\Models\Pendaftaran;
+use App\Models\RiwayatVerifikasiDokumen;
 use App\Support\PenerimaanFormatter;
+use App\Support\RiwayatLamaran;
+use App\Support\VerifikasiLamaran;
 use Illuminate\Http\Request;
 
 class TimelineLamaranController extends Controller
@@ -48,13 +51,83 @@ class TimelineLamaranController extends Controller
 
         $currentUserId = $user->id;
 
+        $riwayat = $d->riwayatStatus->map(function ($r) use ($currentUserId) {
+            $oleh = 'Sistem';
+            if ($r->diubah_oleh !== null) {
+                $oleh = ((int) $r->diubah_oleh === (int) $currentUserId) ? 'Anda' : 'Perusahaan';
+            }
+
+            return [
+                'status_lama' => $r->status_sebelumnya ?? $r->status_lama,
+                'status_baru' => $r->status_baru,
+                'catatan'     => $r->catatan,
+                'oleh'        => $oleh,
+                'waktu'       => optional($r->created_at)->toDateTimeString(),
+            ];
+        })->values();
+
+        $timeline = $d->riwayatStatus->map(function ($r) use ($currentUserId) {
+            $oleh = 'Sistem';
+            if ($r->diubah_oleh !== null) {
+                $oleh = ((int) $r->diubah_oleh === (int) $currentUserId) ? 'Anda' : 'Perusahaan';
+            }
+
+            return [
+                'status'           => $r->status_baru,
+                'status_label'     => RiwayatLamaran::label($r->status_baru),
+                'status_sebelumnya' => $r->status_sebelumnya ?? $r->status_lama,
+                'catatan'          => $r->catatan,
+                'oleh'             => $oleh,
+                'waktu'            => optional($r->created_at)->toDateTimeString(),
+            ];
+        })->values();
+
+        if ($timeline->isEmpty()) {
+            $timeline = collect([[
+                'status'           => Pendaftaran::STATUS_MENUNGGU,
+                'status_label'     => RiwayatLamaran::label(Pendaftaran::STATUS_MENUNGGU),
+                'status_sebelumnya' => null,
+                'catatan'          => null,
+                'oleh'             => 'Anda',
+                'waktu'            => optional($d->created_at)->toDateTimeString(),
+            ]]);
+        }
+
+        $riwayatVerifikasi = RiwayatVerifikasiDokumen::where('pendaftaran_id', $d->id)
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get()
+            ->map(function ($r) use ($currentUserId) {
+                $oleh = 'Sistem';
+                if ($r->diubah_oleh !== null) {
+                    $oleh = ((int) $r->diubah_oleh === (int) $currentUserId) ? 'Anda' : 'Perusahaan';
+                }
+
+                return [
+                    'jenis'            => $r->jenis,
+                    'jenis_label'      => $r->jenis
+                        ? (VerifikasiLamaran::JENIS[$r->jenis]['label'] ?? $r->jenis)
+                        : 'Semua dokumen',
+                    'status'           => $r->status_baru,
+                    'status_label'     => VerifikasiLamaran::label($r->status_baru),
+                    'status_sebelumnya' => $r->status_sebelumnya,
+                    'catatan'          => $r->catatan,
+                    'oleh'             => $oleh,
+                    'waktu'            => optional($r->created_at)->toDateTimeString(),
+                ];
+            })
+            ->values();
+
         return response()->json([
             'status'  => true,
             'message' => 'Berhasil mengambil timeline lamaran.',
             'data'    => [
-                'id'             => $d->id,
-                'status_lamaran' => $d->status,
-                'lowongan'       => $lowongan ? [
+                'id'                 => $d->id,
+                'lamaran_id'         => $d->id,
+                'status_lamaran'     => $d->status,
+                'status_saat_ini'    => $d->status,
+                'status_label'       => RiwayatLamaran::label($d->status),
+                'lowongan'           => $lowongan ? [
                     'id'         => $lowongan->id,
                     'posisi'     => $posisi,
                     'perusahaan' => ($perusahaan || $namaPerusahaan !== null) ? [
@@ -63,23 +136,12 @@ class TimelineLamaranController extends Controller
                         'logo_url' => $logoUrl,
                     ] : null,
                 ] : null,
-                'data_penerimaan' => $d->status === Pendaftaran::STATUS_DITERIMA
+                'data_penerimaan'    => $d->status === Pendaftaran::STATUS_DITERIMA
                     ? PenerimaanFormatter::bentuk($d->penerimaan, false)
                     : null,
-                'riwayat' => $d->riwayatStatus->map(function ($r) use ($currentUserId) {
-                    $oleh = 'Sistem';
-                    if ($r->diubah_oleh !== null) {
-                        $oleh = ((int) $r->diubah_oleh === (int) $currentUserId) ? 'Anda' : 'Perusahaan';
-                    }
-
-                    return [
-                        'status_lama' => $r->status_sebelumnya ?? $r->status_lama,
-                        'status_baru' => $r->status_baru,
-                        'catatan'     => $r->catatan,
-                        'oleh'        => $oleh,
-                        'waktu'       => optional($r->created_at)->toDateTimeString(),
-                    ];
-                })->values(),
+                'riwayat'            => $riwayat,
+                'timeline'           => $timeline,
+                'riwayat_verifikasi' => $riwayatVerifikasi,
             ],
         ]);
     }

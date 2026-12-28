@@ -61,6 +61,7 @@ use App\Http\Controllers\API\Peserta\Lamaran\LamarKirimController;
 use App\Http\Controllers\API\Peserta\Lamaran\LamaranBatalController;
 use App\Http\Controllers\API\Peserta\Lamaran\LamaranDaftarController;
 use App\Http\Controllers\API\Peserta\Lamaran\LamaranDetailController;
+use App\Http\Controllers\API\Peserta\Lamaran\LamaranDokumenUnggahController;
 use App\Http\Controllers\API\Peserta\Lamaran\RiwayatLamaranController;
 use App\Http\Controllers\API\Peserta\Lamaran\TimelineLamaranController;
 use App\Http\Controllers\API\Peserta\Lowongan\LowonganDaftarController;
@@ -200,6 +201,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
             Route::get('/lamaran/{id}/timeline', TimelineLamaranController::class)
                 ->whereNumber('id');
+
+            Route::post('/lamaran/{id}/dokumen/{jenis}', LamaranDokumenUnggahController::class)
+                ->whereNumber('id')
+                ->whereIn('jenis', ['cv', 'surat_pengantar', 'dokumen_pendukung']);
 
             Route::patch('/lamaran/{id}/batal', LamaranBatalController::class)
                 ->whereNumber('id');

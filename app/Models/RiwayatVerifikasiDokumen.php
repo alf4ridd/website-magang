@@ -21,6 +21,8 @@ class RiwayatVerifikasiDokumen extends Model
     ];
 
     protected $casts = [
-        'created_at' => 'datetime',
+        'pendaftaran_id' => 'integer',
+        'diubah_oleh'    => 'integer',
+        'created_at'     => 'datetime',
     ];
 }

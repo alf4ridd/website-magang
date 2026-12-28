@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\API\Peserta\Lamaran;
 
 use App\Models\Pendaftaran;
+use App\Support\RiwayatLamaran;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -17,8 +18,10 @@ class LamaranBatalController extends BaseLamaranController
             return $this->respon(false, 'Lengkapi profil siswa terlebih dahulu.', null, 422);
         }
 
+        $userId = $request->user()->id;
+
         try {
-            $d = DB::transaction(function () use ($siswa, $id) {
+            $d = DB::transaction(function () use ($siswa, $id, $userId) {
                 $lamaran = Pendaftaran::where('siswa_id', $siswa->id)
                     ->where('id', $id)
                     ->lockForUpdate()
@@ -37,10 +40,20 @@ class LamaranBatalController extends BaseLamaranController
                     'dibatalkan_pada' => now(),
                 ]);
 
+                RiwayatLamaran::catat(
+                    $lamaran,
+                    Pendaftaran::STATUS_DIBATALKAN,
+                    null,
+                    $userId,
+                    Pendaftaran::STATUS_MENUNGGU
+                );
+
                 return ['ok', $lamaran];
             });
         } catch (\Throwable $e) {
-            return $this->respon(false, 'Gagal membatalkan lamaran: ' . $e->getMessage(), null, 500);
+            report($e);
+
+            return $this->respon(false, 'Gagal membatalkan lamaran. Coba lagi.', null, 500);
         }
 
         [$kondisi, $dataLamaran] = $d;

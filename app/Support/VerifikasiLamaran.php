@@ -155,6 +155,6 @@ class VerifikasiLamaran
     {
         $l = Lowongan::find($d->lowongan_id);
 
-        return $l ? (string) $l->getAttribute('posisi') : 'lowongan magang';
+        return ($l?->getAttribute('judul') ?? $l?->getAttribute('posisi')) ?: 'lowongan magang';
     }
 }

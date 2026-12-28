@@ -5,6 +5,7 @@ namespace App\Http\Controllers\API\Peserta\Lamaran;
 use App\Models\Lowongan;
 use App\Models\Pendaftaran;
 use App\Support\LamaranFormatter;
+use App\Support\RiwayatLamaran;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -65,6 +66,7 @@ class LamarKirimController extends BaseLamaranController
         }
 
         $tersimpan = [];
+        $userId    = $request->user()->id;
 
         try {
             $data = [
@@ -90,7 +92,7 @@ class LamarKirimController extends BaseLamaranController
                 $data['cv_path'] = $salinan;
             }
 
-            $d = DB::transaction(function () use ($l, $siswa, $data) {
+            $d = DB::transaction(function () use ($l, $siswa, $data, $userId) {
                 $lowonganTerkunci = Lowongan::where('id', $l->id)->lockForUpdate()->first();
 
                 if (!$lowonganTerkunci) {
@@ -111,7 +113,17 @@ class LamarKirimController extends BaseLamaranController
                     throw new \RuntimeException('BLOK_LAMAR:409:Anda masih memiliki lamaran aktif pada lowongan ini.');
                 }
 
-                return Pendaftaran::create($data);
+                $baru = Pendaftaran::create($data);
+
+                RiwayatLamaran::catat(
+                    $baru,
+                    Pendaftaran::STATUS_MENUNGGU,
+                    null,
+                    $userId,
+                    null
+                );
+
+                return $baru;
             });
         } catch (\RuntimeException $e) {
             $disk->delete($tersimpan);

@@ -18,6 +18,8 @@ class VerifikasiDokumen extends Model
     ];
 
     protected $casts = [
+        'pendaftaran_id'    => 'integer',
+        'diverifikasi_oleh' => 'integer',
         'diverifikasi_pada' => 'datetime',
     ];
 }

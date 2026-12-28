@@ -101,6 +101,14 @@ class Pendaftaran extends Model
     }
 
     /**
+     * Relasi ke baris verifikasi per dokumen lamaran.
+     */
+    public function verifikasiDokumens(): HasMany
+    {
+        return $this->hasMany(VerifikasiDokumen::class, 'pendaftaran_id', 'id');
+    }
+
+    /**
      * Scope lamaran aktif (menunggu atau diterima).
      */
     public function scopeAktif(Builder $query): Builder
