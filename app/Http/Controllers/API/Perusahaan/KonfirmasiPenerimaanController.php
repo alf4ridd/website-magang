@@ -247,16 +247,62 @@ class KonfirmasiPenerimaanController extends Controller
             : $request->input('catatan');
         $catatanInternal = filled($rawCatatan) ? trim((string) $rawCatatan) : null;
         $idTerakhir      = (int) RiwayatStatusLamaran::where('pendaftaran_id', $d->id)->max('id');
+        $perusahaanObj   = $this->kpPerusahaan($request);
 
-        $perusahaanObj = $this->kpPerusahaan($request);
+        $hasilTransaksi = DB::transaction(function () use (
+            $request,
+            $d,
+            $l,
+            $catatanInternal,
+            $perusahaanObj,
+            $userId,
+            $idTerakhir
+        ) {
+            $lowongan = $l
+                ? Lowongan::whereKey($l->id)->lockForUpdate()->first()
+                : null;
 
-        DB::transaction(function () use ($request, $d, $l, $catatanInternal, $perusahaanObj) {
-            $d->update([
-                'status' => 'diterima',
+            $pendaftaran = Pendaftaran::whereKey($d->id)->lockForUpdate()->first();
+
+            if (!$lowongan || !$pendaftaran) {
+                return $this->kpRespon(
+                    false,
+                    'Data lamaran atau lowongan tidak ditemukan.',
+                    null,
+                    404
+                );
+            }
+
+            if ($pendaftaran->status === Pendaftaran::STATUS_DIBATALKAN) {
+                return $this->kpRespon(false, 'Lamaran sudah dibatalkan siswa.', null, 409);
+            }
+
+            if ($pendaftaran->status !== Pendaftaran::STATUS_MENUNGGU) {
+                return $this->kpRespon(false, 'Lamaran ini sudah diputuskan sebelumnya.', null, 422);
+            }
+
+            $terisi = Pendaftaran::where('lowongan_id', $lowongan->id)
+                ->where('status', Pendaftaran::STATUS_DITERIMA)
+                ->where('id', '!=', $pendaftaran->id)
+                ->lockForUpdate()
+                ->count();
+
+            $kuota = (int) $lowongan->kuota;
+            if ($terisi >= $kuota) {
+                return $this->kpRespon(
+                    false,
+                    'Kuota lowongan sudah penuh. Tambah kuota lowongan bila ingin menerima pelamar ini, atau tolak lamaran ini.',
+                    null,
+                    422
+                );
+            }
+
+            $pendaftaran->update([
+                'status' => Pendaftaran::STATUS_DITERIMA,
             ]);
 
             PenerimaanMagang::updateOrCreate(
-                ['pendaftaran_id' => $d->id],
+                ['pendaftaran_id' => $pendaftaran->id],
                 [
                     'tanggal_mulai'         => $request->input('tanggal_mulai'),
                     'tanggal_selesai'       => $request->input('tanggal_selesai'),
@@ -272,35 +318,36 @@ class KonfirmasiPenerimaanController extends Controller
 
             Penempatan::updateOrCreate(
                 [
-                    'siswa_id'    => $d->siswa_id,
-                    'lowongan_id' => $d->lowongan_id,
+                    'siswa_id'    => $pendaftaran->siswa_id,
+                    'lowongan_id' => $pendaftaran->lowongan_id,
                 ],
                 [
-                    'posisi'          => $l->getAttribute('judul'),
+                    'posisi'          => $lowongan->getAttribute('judul'),
                     'nama_perusahaan' => $perusahaanObj ? $perusahaanObj->nama : '-',
-                    'lokasi'          => $l->getAttribute('lokasi'),
+                    'lokasi'          => $lowongan->getAttribute('lokasi'),
                     'tanggal_mulai'   => $request->input('tanggal_mulai'),
                     'tanggal_selesai' => $request->input('tanggal_selesai'),
                     'status'          => Penempatan::STATUS_BERLANGSUNG,
                 ]
             );
 
-            if ($l) {
-                $jumlahDiterima = Pendaftaran::where('lowongan_id', $l->id)
-                    ->where('status', 'diterima')
-                    ->count();
-
-                if ($jumlahDiterima >= $l->kuota && $l->status !== Lowongan::STATUS_TUTUP) {
-                    $l->update(['status' => Lowongan::STATUS_TUTUP]);
-                }
+            $jumlahDiterimaSetelah = $terisi + 1;
+            if ($jumlahDiterimaSetelah >= $kuota && $lowongan->status !== Lowongan::STATUS_TUTUP) {
+                $lowongan->update(['status' => Lowongan::STATUS_TUTUP]);
             }
+
+            $this->kpPastikanRiwayat($pendaftaran, Pendaftaran::STATUS_DITERIMA, null, $userId, $idTerakhir);
+
+            return null;
         });
 
-        $this->kpPastikanRiwayat($d, 'diterima', null, $userId, $idTerakhir);
+        if ($hasilTransaksi !== null) {
+            return $hasilTransaksi;
+        }
 
         return $this->kpRespon(true, 'Siswa diterima, data penempatan dibuat, dan pemberitahuan sudah dikirim.', [
             'lamaran_id'     => $d->id,
-            'status_lamaran' => 'diterima',
+            'status_lamaran' => Pendaftaran::STATUS_DITERIMA,
         ]);
     }
 

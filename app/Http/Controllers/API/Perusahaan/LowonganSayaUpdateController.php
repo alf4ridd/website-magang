@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\API\Perusahaan;
 
+use App\Models\Pendaftaran;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -39,8 +40,10 @@ class LowonganSayaUpdateController extends BasePerusahaanController
             $errors['tanggal_tutup'] = ['Tanggal tutup harus setelah tanggal buka.'];
         }
 
-        // Kuota tidak boleh lebih kecil dari peserta yang sudah magang
-        $terisi = (int) ($l->terisi ?? 0);
+        // Kuota tidak boleh lebih kecil dari jumlah peserta yang sudah diterima
+        $terisi = Pendaftaran::where('lowongan_id', $l->id)
+            ->where('status', Pendaftaran::STATUS_DITERIMA)
+            ->count();
 
         if ($request->has('kuota') && (int) $request->kuota < $terisi) {
             $errors['kuota'] = ["Kuota tidak boleh lebih kecil dari jumlah peserta yang sudah diterima ({$terisi})."];
